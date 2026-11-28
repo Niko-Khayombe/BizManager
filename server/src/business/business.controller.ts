@@ -1,3 +1,8 @@
+import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
+import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto.js';
+import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto.js';
+import { CreateSupplierDto } from './dto/create-supplier.dto.js';
+import { UpdateSupplierDto } from './dto/update-supplier.dto.js';
 import { CreateInvoiceDto } from './dto/create-invoice.dto.js';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto.js';
 import { GetInvoicesDto } from './dto/get-invoices.dto.js';
@@ -253,6 +258,63 @@ deleteCategory(
     return this.businessService.createCustomer(
       businessId,
       dto,
+    );
+  }
+
+    @Post(':businessId/suppliers')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('suppliers.create')
+  createSupplier(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateSupplierDto,
+  ) {
+    return this.businessService.createSupplier(businessId, dto);
+  }
+
+  @Get(':businessId/suppliers')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('suppliers.read')
+  findSuppliers(
+    @Param('businessId') businessId: string,
+  ) {
+    return this.businessService.findSuppliers(businessId);
+  }
+
+  @Get(':businessId/suppliers/:supplierId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('suppliers.read')
+  findSupplier(
+    @Param('businessId') businessId: string,
+    @Param('supplierId') supplierId: string,
+  ) {
+    return this.businessService.findSupplier(businessId, supplierId);
+  }
+
+  @Patch(':businessId/suppliers/:supplierId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('suppliers.update')
+  updateSupplier(
+    @Param('businessId') businessId: string,
+    @Param('supplierId') supplierId: string,
+    @Body() dto: UpdateSupplierDto,
+  ) {
+    return this.businessService.updateSupplier(
+      businessId,
+      supplierId,
+      dto,
+    );
+  }
+
+  @Delete(':businessId/suppliers/:supplierId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('suppliers.delete')
+  deleteSupplier(
+    @Param('businessId') businessId: string,
+    @Param('supplierId') supplierId: string,
+  ) {
+    return this.businessService.deleteSupplier(
+      businessId,
+      supplierId,
     );
   }
 
@@ -685,4 +747,85 @@ findStockMovements(
   ) {
     return this.businessService.findOne(businessId);
   }
+
+  @Post(':businessId/purchase-orders')
+@RequirePermissions('purchases.create')
+createPurchaseOrder(
+  @Param('businessId') businessId: string,
+  @Body() dto: CreatePurchaseOrderDto,
+) {
+  return this.businessService.createPurchaseOrder(businessId, dto);
+}
+
+@Get(':businessId/purchase-orders')
+@RequirePermissions('purchases.read')
+findPurchaseOrders(
+  @Param('businessId') businessId: string,
+) {
+  return this.businessService.findPurchaseOrders(businessId);
+}
+
+@Get(':businessId/purchase-orders/:purchaseOrderId')
+@RequirePermissions('purchases.read')
+findPurchaseOrder(
+  @Param('businessId') businessId: string,
+  @Param('purchaseOrderId') purchaseOrderId: string,
+) {
+  return this.businessService.findPurchaseOrder(
+    businessId,
+    purchaseOrderId,
+  );
+}
+
+@Patch(':businessId/purchase-orders/:purchaseOrderId')
+@RequirePermissions('purchases.update')
+updatePurchaseOrder(
+  @Param('businessId') businessId: string,
+  @Param('purchaseOrderId') purchaseOrderId: string,
+  @Body() dto: UpdatePurchaseOrderDto,
+) {
+  return this.businessService.updatePurchaseOrder(
+    businessId,
+    purchaseOrderId,
+    dto,
+  );
+}
+
+@Post(':businessId/purchase-orders/:purchaseOrderId/order')
+@RequirePermissions('purchases.update')
+orderPurchaseOrder(
+  @Param('businessId') businessId: string,
+  @Param('purchaseOrderId') purchaseOrderId: string,
+) {
+  return this.businessService.orderPurchaseOrder(
+    businessId,
+    purchaseOrderId,
+  );
+}
+
+@Post(':businessId/purchase-orders/:purchaseOrderId/receive')
+@RequirePermissions('purchases.receive')
+receivePurchaseOrder(
+  @Param('businessId') businessId: string,
+  @Param('purchaseOrderId') purchaseOrderId: string,
+  @Body() dto: ReceivePurchaseOrderDto,
+) {
+  return this.businessService.receivePurchaseOrder(
+    businessId,
+    purchaseOrderId,
+    dto,
+  );
+}
+
+@Post(':businessId/purchase-orders/:purchaseOrderId/cancel')
+@RequirePermissions('purchases.cancel')
+cancelPurchaseOrder(
+  @Param('businessId') businessId: string,
+  @Param('purchaseOrderId') purchaseOrderId: string,
+) {
+  return this.businessService.cancelPurchaseOrder(
+    businessId,
+    purchaseOrderId,
+  );
+}
 }

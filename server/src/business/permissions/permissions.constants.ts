@@ -58,6 +58,17 @@ export const SYSTEM_PERMISSIONS = [
   { key: 'payments.read', name: 'View payments' },
   { key: 'payments.refund', name: 'Refund payments' },
 
+  { key: 'suppliers.create', name: 'Create suppliers' },
+  { key: 'suppliers.read', name: 'View suppliers' },
+  { key: 'suppliers.update', name: 'Update suppliers' },
+  { key: 'suppliers.delete', name: 'Delete suppliers' },
+
+  { key: 'purchases.create', name: 'Create purchase orders' },
+  { key: 'purchases.read', name: 'View purchase orders' },
+  { key: 'purchases.update', name: 'Update purchase orders' },
+  { key: 'purchases.receive', name: 'Receive purchased stock' },
+  { key: 'purchases.cancel', name: 'Cancel purchase orders' },
+
   { key: 'expenses.create', name: 'Create expenses' },
   { key: 'expenses.read', name: 'View expenses' },
   { key: 'expenses.update', name: 'Update expenses' },
@@ -115,6 +126,15 @@ export const ROLE_PERMISSION_KEYS = {
     'expenses.read',
     'expenses.update',
     'reports.read',
+    'suppliers.create',
+    'suppliers.read',
+    'suppliers.update',
+    'suppliers.delete',
+    'purchases.create',
+    'purchases.read',
+    'purchases.update',
+    'purchases.receive',
+    'purchases.cancel',
   ],
 
   SALES: [
@@ -153,6 +173,9 @@ export const ROLE_PERMISSION_KEYS = {
     'inventory.stock.transfer',
     'inventory.movements.read',
     'sales.read',
+    'suppliers.read',
+    'purchases.read',
+    'purchases.receive',
   ],
 
   ACCOUNTANT: [
@@ -172,5 +195,7 @@ export const ROLE_PERMISSION_KEYS = {
     'expenses.update',
     'expenses.delete',
     'reports.read',
+    'suppliers.read',
+    'purchases.read',
   ],
 } as const;

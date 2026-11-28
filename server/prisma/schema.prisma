@@ -29,6 +29,8 @@ model Business {
   sales          Sale[]
   invoices       Invoice[]
   payments       Payment[]
+  suppliers      Supplier[]
+  purchaseOrders PurchaseOrder[]
 
   @@map("businesses")
 }
@@ -130,6 +132,27 @@ model Customer {
   @@map("customers")
 }
 
+model Supplier {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  email      String?
+  phone      String?
+  address    String?
+  taxPin     String?
+  notes      String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([businessId, id])
+  @@index([businessId, name])
+  @@map("suppliers")
+}
+
 model Category {
   id          String   @id @default(cuid())
   businessId  String
@@ -164,10 +187,11 @@ model Product {
   business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
   category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
-  stocks         ProductStock[]
-  stockMovements StockMovement[]
-  quoteItems     QuoteItem[]
-  saleItems      SaleItem[]
+  stocks             ProductStock[]
+  stockMovements     StockMovement[]
+  quoteItems         QuoteItem[]
+  saleItems          SaleItem[]
+  purchaseOrderItems PurchaseOrderItem[]
 
   @@unique([businessId, sku])
   @@unique([businessId, id])
@@ -215,6 +239,14 @@ enum PaymentMethod {
   CARD
   CHEQUE
   OTHER
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
 }
 
 model StockLocation {
@@ -443,4 +475,50 @@ model Payment {
   @@unique([businessId, reference])
   @@index([businessId, invoiceId, paidAt])
   @@map("payments")
+}
+
+model PurchaseOrder {
+  id           String              @id @default(cuid())
+  businessId   String
+  supplierId   String
+  orderNumber  String
+  status       PurchaseOrderStatus @default(DRAFT)
+  orderDate    DateTime            @default(now())
+  expectedDate DateTime?
+  subtotal     Decimal             @default(0) @db.Decimal(14, 2)
+  tax          Decimal             @default(0) @db.Decimal(14, 2)
+  discount     Decimal             @default(0) @db.Decimal(14, 2)
+  total        Decimal             @default(0) @db.Decimal(14, 2)
+  notes        String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  business Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  supplier Supplier            @relation(fields: [businessId, supplierId], references: [businessId, id], onDelete: Restrict)
+  items    PurchaseOrderItem[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, orderNumber])
+  @@index([businessId, status, orderDate])
+  @@index([businessId, supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id               String  @id @default(cuid())
+  businessId       String
+  purchaseOrderId  String
+  productId        String
+  description      String
+  quantity         Decimal @db.Decimal(14, 3)
+  receivedQuantity Decimal @default(0) @db.Decimal(14, 3)
+  unitCost         Decimal @db.Decimal(14, 2)
+  total            Decimal @db.Decimal(14, 2)
+
+  purchaseOrder PurchaseOrder @relation(fields: [businessId, purchaseOrderId], references: [businessId, id], onDelete: Cascade)
+  product       Product       @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  @@index([businessId, purchaseOrderId])
+  @@index([businessId, productId])
+  @@map("purchase_order_items")
 }

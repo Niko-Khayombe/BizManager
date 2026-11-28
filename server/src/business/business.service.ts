@@ -1,3 +1,8 @@
+import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
+import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto.js';
+import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto.js';
+import { CreateSupplierDto } from './dto/create-supplier.dto.js';
+import { UpdateSupplierDto } from './dto/update-supplier.dto.js';
 import { CreateInvoiceDto } from './dto/create-invoice.dto.js';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto.js';
 import { GetInvoicesDto } from './dto/get-invoices.dto.js';
@@ -1036,6 +1041,774 @@ async deleteCategory(
 
   return {
     message: 'Category deleted successfully.',
+  };
+}
+
+async createPurchaseOrder(
+  businessId: string,
+  dto: CreatePurchaseOrderDto,
+) {
+  return this.prisma.$transaction(async (tx) => {
+    const supplier = await tx.supplier.findFirst({
+      where: {
+        id: dto.supplierId,
+        businessId,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+
+    if (!supplier) {
+      throw new NotFoundException(
+        'Active supplier not found in this business.',
+      );
+    }
+
+    const productIds = dto.items.map((item) => item.productId);
+
+    if (new Set(productIds).size !== productIds.length) {
+      throw new BadRequestException(
+        'A product can only appear once in a purchase order.',
+      );
+    }
+
+    const products = await tx.product.findMany({
+      where: {
+        businessId,
+        isActive: true,
+        id: { in: productIds },
+      },
+      select: {
+        id: true,
+        name: true,
+      },
+    });
+
+    if (products.length !== productIds.length) {
+      throw new NotFoundException(
+        'One or more active products were not found in this business.',
+      );
+    }
+
+    const productMap = new Map(
+      products.map((product) => [product.id, product]),
+    );
+
+    let subtotal = new Prisma.Decimal(0);
+
+    const items = dto.items.map((item) => {
+      const product = productMap.get(item.productId)!;
+      const quantity = new Prisma.Decimal(item.quantity);
+      const unitCost = new Prisma.Decimal(item.unitCost);
+      const total = quantity.mul(unitCost).toDecimalPlaces(2);
+
+      subtotal = subtotal.plus(total);
+
+      return {
+        businessId,
+        productId: item.productId,
+        description: item.description?.trim() || product.name,
+        quantity,
+        receivedQuantity: new Prisma.Decimal(0),
+        unitCost,
+        total,
+      };
+    });
+
+    const tax = new Prisma.Decimal(dto.tax ?? 0);
+    const discount = new Prisma.Decimal(dto.discount ?? 0);
+
+    if (discount.greaterThan(subtotal.plus(tax))) {
+      throw new BadRequestException(
+        'Discount cannot exceed subtotal plus tax.',
+      );
+    }
+
+    const total = subtotal.plus(tax).minus(discount);
+
+    const orderNumber =
+      `PO-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`;
+
+    const purchaseOrder = await tx.purchaseOrder.create({
+      data: {
+        businessId,
+        supplierId: dto.supplierId,
+        orderNumber,
+        orderDate: dto.orderDate
+          ? new Date(dto.orderDate)
+          : new Date(),
+        expectedDate: dto.expectedDate
+          ? new Date(dto.expectedDate)
+          : null,
+        subtotal,
+        tax,
+        discount,
+        total,
+        notes: dto.notes?.trim() || null,
+        items: {
+          create: items,
+        },
+      },
+      include: {
+        supplier: true,
+        items: {
+          include: {
+            product: true,
+          },
+        },
+      },
+    });
+
+    return {
+      message: 'Purchase order created successfully.',
+      purchaseOrder,
+    };
+  });
+}
+
+async findPurchaseOrders(businessId: string) {
+  return this.prisma.purchaseOrder.findMany({
+    where: { businessId },
+    include: {
+      supplier: true,
+      items: {
+        include: {
+          product: true,
+        },
+      },
+    },
+    orderBy: {
+      createdAt: 'desc',
+    },
+  });
+}
+
+async findPurchaseOrder(
+  businessId: string,
+  purchaseOrderId: string,
+) {
+  const purchaseOrder = await this.prisma.purchaseOrder.findFirst({
+    where: {
+      id: purchaseOrderId,
+      businessId,
+    },
+    include: {
+      supplier: true,
+      items: {
+        include: {
+          product: true,
+        },
+      },
+    },
+  });
+
+  if (!purchaseOrder) {
+    throw new NotFoundException(
+      'Purchase order not found in this business.',
+    );
+  }
+
+  return purchaseOrder;
+}
+
+async updatePurchaseOrder(
+  businessId: string,
+  purchaseOrderId: string,
+  dto: UpdatePurchaseOrderDto,
+) {
+  return this.prisma.$transaction(async (tx) => {
+    const existing = await tx.purchaseOrder.findFirst({
+      where: {
+        id: purchaseOrderId,
+        businessId,
+      },
+      include: { items: true },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(
+        'Purchase order not found in this business.',
+      );
+    }
+
+    if (existing.status !== 'DRAFT') {
+      throw new BadRequestException(
+        'Only draft purchase orders can be updated.',
+      );
+    }
+
+    if (dto.supplierId !== undefined) {
+      const supplier = await tx.supplier.findFirst({
+        where: {
+          id: dto.supplierId,
+          businessId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+
+      if (!supplier) {
+        throw new NotFoundException(
+          'Active supplier not found in this business.',
+        );
+      }
+    }
+
+    let subtotal = existing.subtotal;
+    let itemsData:
+      | {
+          productId: string;
+          description: string;
+          quantity: Prisma.Decimal;
+          unitCost: Prisma.Decimal;
+          total: Prisma.Decimal;
+        }[]
+      | undefined;
+
+    if (dto.items !== undefined) {
+      const productIds = dto.items.map((item) => item.productId);
+
+      if (new Set(productIds).size !== productIds.length) {
+        throw new BadRequestException(
+          'A product can only appear once in a purchase order.',
+        );
+      }
+
+      const products = await tx.product.findMany({
+        where: {
+          businessId,
+          isActive: true,
+          id: { in: productIds },
+        },
+        select: { id: true, name: true },
+      });
+
+      if (products.length !== productIds.length) {
+        throw new NotFoundException(
+          'One or more active products were not found in this business.',
+        );
+      }
+
+      const productMap = new Map(
+        products.map((product) => [product.id, product]),
+      );
+
+      subtotal = new Prisma.Decimal(0);
+
+      itemsData = dto.items.map((item) => {
+        const product = productMap.get(item.productId)!;
+        const quantity = new Prisma.Decimal(item.quantity);
+        const unitCost = new Prisma.Decimal(item.unitCost);
+        const total = quantity.mul(unitCost).toDecimalPlaces(2);
+
+        subtotal = subtotal.plus(total);
+
+        return {
+          productId: item.productId,
+          description: item.description?.trim() || product.name,
+          quantity,
+          unitCost,
+          total,
+        };
+      });
+    }
+
+    const tax = dto.tax !== undefined
+      ? new Prisma.Decimal(dto.tax)
+      : existing.tax;
+
+    const discount = dto.discount !== undefined
+      ? new Prisma.Decimal(dto.discount)
+      : existing.discount;
+
+    if (discount.greaterThan(subtotal.plus(tax))) {
+      throw new BadRequestException(
+        'Discount cannot exceed subtotal plus tax.',
+      );
+    }
+
+    const total = subtotal.plus(tax).minus(discount);
+
+    if (itemsData !== undefined) {
+      await tx.purchaseOrderItem.deleteMany({
+        where: {
+          businessId,
+          purchaseOrderId,
+        },
+      });
+
+      await tx.purchaseOrderItem.createMany({
+        data: itemsData.map((item) => ({
+          ...item,
+          businessId,
+          purchaseOrderId,
+          receivedQuantity: new Prisma.Decimal(0),
+        })),
+      });
+    }
+
+    const purchaseOrder = await tx.purchaseOrder.update({
+      where: { id: existing.id },
+      data: {
+        ...(dto.supplierId !== undefined && {
+          supplierId: dto.supplierId,
+        }),
+        ...(dto.orderDate !== undefined && {
+          orderDate: new Date(dto.orderDate),
+        }),
+        ...(dto.expectedDate !== undefined && {
+          expectedDate: new Date(dto.expectedDate),
+        }),
+        ...(dto.notes !== undefined && {
+          notes: dto.notes.trim() || null,
+        }),
+        subtotal,
+        tax,
+        discount,
+        total,
+      },
+      include: {
+        supplier: true,
+        items: {
+          include: { product: true },
+        },
+      },
+    });
+
+    return {
+      message: 'Purchase order updated successfully.',
+      purchaseOrder,
+    };
+  });
+}
+
+async orderPurchaseOrder(
+  businessId: string,
+  purchaseOrderId: string,
+) {
+  const existing = await this.prisma.purchaseOrder.findFirst({
+    where: {
+      id: purchaseOrderId,
+      businessId,
+    },
+    select: {
+      id: true,
+      status: true,
+    },
+  });
+
+  if (!existing) {
+    throw new NotFoundException(
+      'Purchase order not found in this business.',
+    );
+  }
+
+  if (existing.status !== 'DRAFT') {
+    throw new BadRequestException(
+      'Only draft purchase orders can be marked as ordered.',
+    );
+  }
+
+  const purchaseOrder = await this.prisma.purchaseOrder.update({
+    where: { id: existing.id },
+    data: { status: 'ORDERED' },
+  });
+
+  return {
+    message: 'Purchase order marked as ordered.',
+    purchaseOrder,
+  };
+}
+
+async cancelPurchaseOrder(
+  businessId: string,
+  purchaseOrderId: string,
+) {
+  const existing = await this.prisma.purchaseOrder.findFirst({
+    where: {
+      id: purchaseOrderId,
+      businessId,
+    },
+    include: {
+      items: {
+        select: { receivedQuantity: true },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new NotFoundException(
+      'Purchase order not found in this business.',
+    );
+  }
+
+  if (!['DRAFT', 'ORDERED'].includes(existing.status)) {
+    throw new BadRequestException(
+      'Only draft or ordered purchase orders can be cancelled.',
+    );
+  }
+
+  const hasReceivedStock = existing.items.some(
+    (item) => item.receivedQuantity.greaterThan(0),
+  );
+
+  if (hasReceivedStock) {
+    throw new BadRequestException(
+      'Purchase orders with received stock cannot be cancelled.',
+    );
+  }
+
+  const purchaseOrder = await this.prisma.purchaseOrder.update({
+    where: { id: existing.id },
+    data: { status: 'CANCELLED' },
+  });
+
+  return {
+    message: 'Purchase order cancelled successfully.',
+    purchaseOrder,
+  };
+}
+
+async receivePurchaseOrder(
+  businessId: string,
+  purchaseOrderId: string,
+  dto: ReceivePurchaseOrderDto,
+) {
+  return this.prisma.$transaction(async (tx) => {
+    const purchaseOrder = await tx.purchaseOrder.findFirst({
+      where: {
+        id: purchaseOrderId,
+        businessId,
+      },
+      include: {
+        items: {
+          include: {
+            product: true,
+          },
+        },
+      },
+    });
+
+    if (!purchaseOrder) {
+      throw new NotFoundException('Purchase order not found.');
+    }
+
+    if (
+      !['ORDERED', 'PARTIALLY_RECEIVED'].includes(
+        purchaseOrder.status,
+      )
+    ) {
+      throw new BadRequestException(
+        'Only ordered or partially received purchase orders can receive stock.',
+      );
+    }
+
+    const location = await tx.stockLocation.findFirst({
+      where: {
+        id: dto.locationId,
+        businessId,
+        isActive: true,
+      },
+    });
+
+    if (!location) {
+      throw new NotFoundException(
+        'Active stock location not found in this business.',
+      );
+    }
+
+    const itemIds = dto.items.map((item) => item.purchaseOrderItemId);
+
+    if (new Set(itemIds).size !== itemIds.length) {
+      throw new BadRequestException(
+        'A purchase order item can only appear once per receipt.',
+      );
+    }
+
+    for (const receivedItem of dto.items) {
+      const orderItem = purchaseOrder.items.find(
+        (item) =>
+          item.id === receivedItem.purchaseOrderItemId,
+      );
+
+      if (!orderItem) {
+        throw new NotFoundException(
+          'Purchase order item not found.',
+        );
+      }
+
+      if (!orderItem.product.isActive) {
+        throw new BadRequestException(
+          `Product ${orderItem.product.name} is inactive.`,
+        );
+      }
+
+      const quantity = new Prisma.Decimal(receivedItem.quantity);
+      const remaining = orderItem.quantity.sub(
+        orderItem.receivedQuantity,
+      );
+
+      if (quantity.lte(0) || quantity.gt(remaining)) {
+        throw new BadRequestException(
+          `Received quantity exceeds the remaining quantity for ${orderItem.product.name}.`,
+        );
+      }
+
+      const updateResult = await tx.purchaseOrderItem.updateMany({
+        where: {
+          id: orderItem.id,
+          businessId,
+          purchaseOrderId,
+          receivedQuantity: {
+            lte: orderItem.quantity.sub(quantity),
+          },
+        },
+        data: {
+          receivedQuantity: {
+            increment: quantity,
+          },
+        },
+      });
+
+      if (updateResult.count !== 1) {
+        throw new BadRequestException(
+          `Could not receive ${orderItem.product.name}. Please refresh and try again.`,
+        );
+      }
+
+      await tx.productStock.upsert({
+        where: {
+          businessId_productId_locationId: {
+            businessId,
+            productId: orderItem.productId,
+            locationId: dto.locationId,
+          },
+        },
+        create: {
+          businessId,
+          productId: orderItem.productId,
+          locationId: dto.locationId,
+          quantity,
+        },
+        update: {
+          quantity: {
+            increment: quantity,
+          },
+        },
+      });
+
+      await tx.stockMovement.create({
+        data: {
+          businessId,
+          productId: orderItem.productId,
+          type: 'RECEIPT',
+          quantity,
+          toLocationId: dto.locationId,
+          reference: purchaseOrder.orderNumber,
+          note: `Received against purchase order ${purchaseOrder.orderNumber}.`,
+        },
+      });
+    }
+
+    const updatedItems = await tx.purchaseOrderItem.findMany({
+      where: {
+        businessId,
+        purchaseOrderId,
+      },
+    });
+
+    const fullyReceived = updatedItems.every((item) =>
+      item.receivedQuantity.gte(item.quantity),
+    );
+
+    return tx.purchaseOrder.update({
+      where: {
+        businessId_id: {
+          businessId,
+          id: purchaseOrderId,
+        },
+      },
+      data: {
+        status: fullyReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED',
+      },
+      include: {
+        supplier: true,
+        items: {
+          include: {
+            product: true,
+          },
+        },
+      },
+    });
+  });
+}
+
+async createSupplier(
+  businessId: string,
+  dto: CreateSupplierDto,
+) {
+  const name = dto.name.trim();
+
+  if (!name) {
+    throw new BadRequestException('Supplier name cannot be empty.');
+  }
+
+  const supplier = await this.prisma.supplier.create({
+    data: {
+      businessId,
+      name,
+      email: dto.email?.trim().toLowerCase() || null,
+      phone: dto.phone?.trim() || null,
+      address: dto.address?.trim() || null,
+      taxPin: dto.taxPin?.trim() || null,
+      notes: dto.notes?.trim() || null,
+    },
+  });
+
+  return {
+    message: 'Supplier created successfully.',
+    supplier,
+  };
+}
+
+async findSuppliers(businessId: string) {
+  return this.prisma.supplier.findMany({
+    where: { businessId },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+async findSupplier(
+  businessId: string,
+  supplierId: string,
+) {
+  const supplier = await this.prisma.supplier.findFirst({
+    where: {
+      id: supplierId,
+      businessId,
+    },
+  });
+
+  if (!supplier) {
+    throw new NotFoundException(
+      'Supplier not found in this business.',
+    );
+  }
+
+  return supplier;
+}
+
+async updateSupplier(
+  businessId: string,
+  supplierId: string,
+  dto: UpdateSupplierDto,
+) {
+  const existing = await this.prisma.supplier.findFirst({
+    where: {
+      id: supplierId,
+      businessId,
+    },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new NotFoundException(
+      'Supplier not found in this business.',
+    );
+  }
+
+  const data: {
+    name?: string;
+    email?: string | null;
+    phone?: string | null;
+    address?: string | null;
+    taxPin?: string | null;
+    notes?: string | null;
+    isActive?: boolean;
+  } = {};
+
+  if (dto.name !== undefined) {
+    const name = dto.name.trim();
+
+    if (!name) {
+      throw new BadRequestException(
+        'Supplier name cannot be empty.',
+      );
+    }
+
+    data.name = name;
+  }
+
+  if (dto.email !== undefined) {
+    data.email = dto.email.trim().toLowerCase() || null;
+  }
+
+  if (dto.phone !== undefined) {
+    data.phone = dto.phone.trim() || null;
+  }
+
+  if (dto.address !== undefined) {
+    data.address = dto.address.trim() || null;
+  }
+
+  if (dto.taxPin !== undefined) {
+    data.taxPin = dto.taxPin.trim() || null;
+  }
+
+  if (dto.notes !== undefined) {
+    data.notes = dto.notes.trim() || null;
+  }
+
+  if (dto.isActive !== undefined) {
+    data.isActive = dto.isActive;
+  }
+
+  const supplier = await this.prisma.supplier.update({
+    where: { id: existing.id },
+    data,
+  });
+
+  return {
+    message: 'Supplier updated successfully.',
+    supplier,
+  };
+}
+
+async deleteSupplier(
+  businessId: string,
+  supplierId: string,
+) {
+  const supplier = await this.prisma.supplier.findFirst({
+    where: {
+      id: supplierId,
+      businessId,
+    },
+    select: {
+      id: true,
+      _count: {
+        select: { purchaseOrders: true },
+      },
+    },
+  });
+
+  if (!supplier) {
+    throw new NotFoundException(
+      'Supplier not found in this business.',
+    );
+  }
+
+  if (supplier._count.purchaseOrders > 0) {
+    throw new ConflictException(
+      'Supplier cannot be deleted because purchase orders reference it. Deactivate the supplier instead.',
+    );
+  }
+
+  await this.prisma.supplier.delete({
+    where: { id: supplier.id },
+  });
+
+  return {
+    message: 'Supplier deleted successfully.',
   };
 }
 
