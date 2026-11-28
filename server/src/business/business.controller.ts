@@ -1,3 +1,4 @@
+import { UpdateBusinessDto } from './dto/update-business.dto.js';
 import { GetFinancialReportDto } from './dto/get-financial-report.dto.js';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto.js';
 import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto.js';
@@ -891,6 +892,16 @@ findStockMovements(
     @Param('invoiceId') invoiceId: string,
   ) {
     return this.businessService.findInvoice(businessId, invoiceId);
+  }
+
+  @Patch(':businessId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('business.update')
+  updateBusiness(
+    @Param('businessId') businessId: string,
+    @Body() dto: UpdateBusinessDto,
+  ) {
+    return this.businessService.updateBusiness(businessId, dto);
   }
 
   @Get(':businessId')

@@ -1,3 +1,4 @@
+import { UpdateBusinessDto } from './dto/update-business.dto.js';
 import { GetFinancialReportDto } from './dto/get-financial-report.dto.js';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto.js';
 import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto.js';
@@ -4475,6 +4476,51 @@ async cancelInvoice(businessId: string, invoiceId: string) {
       items: true,
       sale: true,
     },
+  });
+}
+
+async updateBusiness(businessId: string, dto: UpdateBusinessDto) {
+  await this.findOne(businessId);
+
+  const data: {
+    name?: string;
+    email?: string | null;
+    phone?: string | null;
+    address?: string | null;
+    currency?: string;
+  } = {};
+
+  if (dto.name !== undefined) {
+    const name = dto.name.trim();
+
+    if (name.length < 2) {
+      throw new BadRequestException(
+        'Business name must contain at least 2 characters.',
+      );
+    }
+
+    data.name = name;
+  }
+
+  if (dto.email !== undefined) {
+    data.email = dto.email?.trim().toLowerCase() || null;
+  }
+
+  if (dto.phone !== undefined) {
+    data.phone = dto.phone?.trim() || null;
+  }
+
+  if (dto.address !== undefined) {
+    data.address = dto.address?.trim() || null;
+  }
+
+  if (dto.currency !== undefined) {
+    data.currency = dto.currency;
+  }
+
+  return this.prisma.business.update({
+    where: { id: businessId },
+    data,
   });
 }
 

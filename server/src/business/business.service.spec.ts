@@ -12,6 +12,8 @@ import {
   SYSTEM_PERMISSIONS,
   ROLE_PERMISSION_KEYS,
 } from './permissions/permissions.constants.js';
+import { BusinessController } from './business.controller.js';
+import { PERMISSIONS_KEY } from './permissions/permissions.decorator.js';
 
 describe('BusinessService', () => {
   let service: BusinessService;
@@ -177,6 +179,7 @@ describe('BusinessService', () => {
     },
     business: {
       findUnique: vi.fn(),
+      update: vi.fn(),
     },
     stockLocation: {
       create: vi.fn(),
@@ -1793,6 +1796,71 @@ for (const role of fakeRoles) {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+
+    describe('updateBusiness', () => {
+  it('should update business settings', async () => {
+    mockPrisma.business.findUnique.mockResolvedValue({
+      id: 'business-123',
+    });
+
+    const updatedBusiness = {
+      id: 'business-123',
+      name: 'Updated Store',
+      email: 'store@example.com',
+      currency: 'USD',
+    };
+
+    mockPrisma.business.update.mockResolvedValue(updatedBusiness);
+
+    const result = await service.updateBusiness('business-123', {
+      name: ' Updated Store ',
+      email: ' STORE@example.com ',
+      currency: 'USD',
+    });
+
+    expect(mockPrisma.business.update).toHaveBeenCalledWith({
+      where: { id: 'business-123' },
+      data: {
+        name: 'Updated Store',
+        email: 'store@example.com',
+        currency: 'USD',
+      },
+    });
+
+    expect(result).toEqual(updatedBusiness);
+  });
+
+  it('should reject an empty business name', async () => {
+    mockPrisma.business.findUnique.mockResolvedValue({
+      id: 'business-123',
+    });
+
+    await expect(
+      service.updateBusiness('business-123', { name: '  ' }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(mockPrisma.business.update).not.toHaveBeenCalled();
+  });
+
+  it('should throw when the business does not exist', async () => {
+    mockPrisma.business.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.updateBusiness('missing-business', { name: 'New Name' }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('should require business.update permission for updating business', () => {
+  expect(
+    Reflect.getMetadata(
+      PERMISSIONS_KEY,
+      BusinessController.prototype.updateBusiness,
+    ),
+  ).toEqual(['business.update']);
+});
+});
+
     describe('createRole', () => {
          it('should reject duplicate role names', async () => {
       const tx = createTransaction();

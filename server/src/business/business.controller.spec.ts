@@ -70,6 +70,7 @@ describe('BusinessController', () => {
     createPayment: vi.fn(),
     getFinancialSummary: vi.fn(),
     getDashboard: vi.fn(),
+    updateBusiness: vi.fn(),
   };
 
   beforeEach(async () => {
