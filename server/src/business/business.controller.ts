@@ -1,3 +1,4 @@
+import { GetFinancialReportDto } from './dto/get-financial-report.dto.js';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto.js';
 import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto.js';
 import { CreateExpenseDto } from './dto/create-expense.dto.js';
@@ -399,6 +400,19 @@ deleteCategory(
     @Query() filters: GetExpensesDto,
   ) {
     return this.businessService.findExpenses(businessId, filters);
+  }
+
+  @Get(':businessId/reports/financial')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('reports.read')
+  getFinancialSummary(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetFinancialReportDto,
+  ) {
+    return this.businessService.getFinancialSummary(
+      businessId,
+      dto,
+    );
   }
 
   // Keep summary before :expenseId to avoid route conflicts.

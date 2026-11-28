@@ -210,6 +210,7 @@ describe('BusinessService', () => {
       findMany: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
+      aggregate: vi.fn(),
     },
     saleItem: {
       createMany: vi.fn(),
@@ -226,6 +227,17 @@ describe('BusinessService', () => {
       create: vi.fn(),
       findMany: vi.fn(),
       aggregate: vi.fn(),
+    },
+    expense: {
+      aggregate: vi.fn(),
+    },
+
+    purchaseOrder: {
+      groupBy: vi.fn(),
+    },
+
+    expenseCategory: {
+      findMany: vi.fn(),
     },
   };
 
@@ -2527,4 +2539,109 @@ it('should reject transfers when source stock is insufficient', async () => {
   expect(tx.stockMovement.create).not.toHaveBeenCalled();
 });
   });
+
+  describe('getFinancialSummary', () => {
+  it('should return financial totals for the business', async () => {
+    mockPrisma.sale.aggregate.mockResolvedValue({
+      _sum: { total: new Prisma.Decimal(1500) },
+      _count: { id: 3 },
+    });
+
+    mockPrisma.payment.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal(1000) },
+      _count: { id: 2 },
+    });
+
+    mockPrisma.expense.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal(300) },
+      _count: { id: 2 },
+    });
+
+    mockPrisma.invoice.findMany.mockResolvedValue([
+      {
+        total: new Prisma.Decimal(500),
+        payments: [{ amount: new Prisma.Decimal(200) }],
+      },
+    ]);
+
+    mockPrisma.purchaseOrder.groupBy.mockResolvedValue([
+      {
+        status: 'RECEIVED',
+        _sum: { total: new Prisma.Decimal(400) },
+      },
+      {
+        status: 'ORDERED',
+        _sum: { total: new Prisma.Decimal(250) },
+      },
+    ]);
+
+    const result = await service.getFinancialSummary(
+      'business-123',
+      {},
+    );
+
+    expect(result.sales.revenue).toEqual(new Prisma.Decimal(1500));
+    expect(result.sales.completedCount).toBe(3);
+    expect(result.payments.collected).toEqual(new Prisma.Decimal(1000));
+    expect(result.expenses.total).toEqual(new Prisma.Decimal(300));
+    expect(result.estimatedOperatingProfit).toEqual(
+      new Prisma.Decimal(1200),
+    );
+    expect(result.invoices.outstandingBalance).toEqual(
+      new Prisma.Decimal(300),
+    );
+    expect(result.purchases.receivedTotal).toEqual(
+      new Prisma.Decimal(400),
+    );
+    expect(result.purchases.pendingTotal).toEqual(
+      new Prisma.Decimal(250),
+    );
+  });
+
+  it('should scope all report queries to the requested business', async () => {
+    mockPrisma.sale.aggregate.mockResolvedValue({
+      _sum: { total: null },
+      _count: { id: 0 },
+    });
+    mockPrisma.payment.aggregate.mockResolvedValue({
+      _sum: { amount: null },
+      _count: { id: 0 },
+    });
+    mockPrisma.expense.aggregate.mockResolvedValue({
+      _sum: { amount: null },
+      _count: { id: 0 },
+    });
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+    mockPrisma.purchaseOrder.groupBy.mockResolvedValue([]);
+
+    await service.getFinancialSummary('business-456', {});
+
+    expect(mockPrisma.sale.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ businessId: 'business-456' }),
+      }),
+    );
+    expect(mockPrisma.payment.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ businessId: 'business-456' }),
+      }),
+    );
+    expect(mockPrisma.expense.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ businessId: 'business-456' }),
+      }),
+    );
+  });
+
+  it('should reject an invalid date range', async () => {
+    await expect(
+      service.getFinancialSummary('business-123', {
+        fromDate: '2026-11-20',
+        toDate: '2026-11-10',
+      }),
+    ).rejects.toThrow('fromDate cannot be later than toDate.');
+
+    expect(mockPrisma.sale.aggregate).not.toHaveBeenCalled();
+  });
+});
 });

@@ -1,3 +1,4 @@
+import { GetFinancialReportDto } from './dto/get-financial-report.dto.js';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto.js';
 import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto.js';
 import { CreateExpenseDto } from './dto/create-expense.dto.js';
@@ -1958,6 +1959,196 @@ async deleteExpense(
   });
 
   return { message: 'Expense deleted successfully.' };
+}
+
+async getFinancialSummary(
+  businessId: string,
+  dto: GetFinancialReportDto,
+) {
+  const fromDate = dto.fromDate ? new Date(dto.fromDate) : undefined;
+  const toDate = dto.toDate ? new Date(dto.toDate) : undefined;
+
+if (toDate && /^\d{4}-\d{2}-\d{2}$/.test(dto.toDate!)) {
+  toDate.setUTCHours(23, 59, 59, 999);
+}
+
+  if (
+    fromDate &&
+    toDate &&
+    fromDate.getTime() > toDate.getTime()
+  ) {
+    throw new BadRequestException(
+      'fromDate cannot be later than toDate.',
+    );
+  }
+
+  const completedAt: Prisma.DateTimeFilter = {};
+  const paidAt: Prisma.DateTimeFilter = {};
+  const expenseDate: Prisma.DateTimeFilter = {};
+  const issueDate: Prisma.DateTimeFilter = {};
+  const orderDate: Prisma.DateTimeFilter = {};
+
+  if (fromDate) {
+    completedAt.gte = fromDate;
+    paidAt.gte = fromDate;
+    expenseDate.gte = fromDate;
+    issueDate.gte = fromDate;
+    orderDate.gte = fromDate;
+  }
+
+  if (toDate) {
+    completedAt.lte = toDate;
+    paidAt.lte = toDate;
+    expenseDate.lte = toDate;
+    issueDate.lte = toDate;
+    orderDate.lte = toDate;
+  }
+
+  const dateFilter = (filter: Prisma.DateTimeFilter) =>
+    Object.keys(filter).length > 0 ? filter : undefined;
+
+  const [
+    sales,
+    payments,
+    expenses,
+    invoices,
+    purchaseOrders,
+  ] = await Promise.all([
+    this.prisma.sale.aggregate({
+      where: {
+        businessId,
+        status: SaleStatus.COMPLETED,
+        ...(dateFilter(completedAt) && {
+          completedAt: dateFilter(completedAt),
+        }),
+      },
+      _sum: { total: true },
+      _count: { id: true },
+    }),
+
+    this.prisma.payment.aggregate({
+      where: {
+        businessId,
+        ...(dateFilter(paidAt) && {
+          paidAt: dateFilter(paidAt),
+        }),
+      },
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+
+    this.prisma.expense.aggregate({
+      where: {
+        businessId,
+        ...(dateFilter(expenseDate) && {
+          expenseDate: dateFilter(expenseDate),
+        }),
+      },
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+
+    this.prisma.invoice.findMany({
+      where: {
+        businessId,
+        status: {
+          in: [
+            InvoiceStatus.ISSUED,
+            InvoiceStatus.PARTIALLY_PAID,
+            InvoiceStatus.OVERDUE,
+          ],
+        },
+        ...(dateFilter(issueDate) && {
+          issueDate: dateFilter(issueDate),
+        }),
+      },
+      select: {
+        total: true,
+        payments: {
+          select: { amount: true },
+        },
+      },
+    }),
+
+    this.prisma.purchaseOrder.groupBy({
+      by: ['status'],
+      where: {
+        businessId,
+        status: {
+          in: [
+            'RECEIVED',
+            'ORDERED',
+            'PARTIALLY_RECEIVED',
+          ],
+        },
+        ...(dateFilter(orderDate) && {
+          orderDate: dateFilter(orderDate),
+        }),
+      },
+      _sum: { total: true },
+    }),
+  ]);
+
+  const zero = new Prisma.Decimal(0);
+
+  const revenue = sales._sum.total ?? zero;
+  const collected = payments._sum.amount ?? zero;
+  const expenseTotal = expenses._sum.amount ?? zero;
+
+  const outstanding = invoices.reduce((sum, invoice) => {
+    const paid = invoice.payments.reduce(
+      (paymentSum, payment) => paymentSum.add(payment.amount),
+      zero,
+    );
+
+    const balance = new Prisma.Decimal(invoice.total).sub(paid);
+
+    return sum.add(balance.greaterThan(zero) ? balance : zero);
+  }, zero);
+
+  const receivedPurchases = purchaseOrders
+    .filter((item) => item.status === 'RECEIVED')
+    .reduce(
+      (sum, item) => sum.add(item._sum.total ?? zero),
+      zero,
+    );
+
+  const pendingPurchases = purchaseOrders
+    .filter((item) =>
+      ['ORDERED', 'PARTIALLY_RECEIVED'].includes(item.status),
+    )
+    .reduce(
+      (sum, item) => sum.add(item._sum.total ?? zero),
+      zero,
+    );
+
+  return {
+    period: {
+      fromDate: dto.fromDate ?? null,
+      toDate: dto.toDate ?? null,
+    },
+    sales: {
+      revenue,
+      completedCount: sales._count.id,
+    },
+    payments: {
+      collected,
+      paymentCount: payments._count.id,
+    },
+    expenses: {
+      total: expenseTotal,
+      expenseCount: expenses._count.id,
+    },
+    estimatedOperatingProfit: revenue.sub(expenseTotal),
+    invoices: {
+      outstandingBalance: outstanding,
+      outstandingCount: invoices.length,
+    },
+    purchases: {
+      receivedTotal: receivedPurchases,
+      pendingTotal: pendingPurchases,
+    },
+  };
 }
 
 async getExpenseSummary(
