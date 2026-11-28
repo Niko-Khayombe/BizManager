@@ -1,3 +1,7 @@
+import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto.js';
+import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto.js';
+import { CreateExpenseDto } from './dto/create-expense.dto.js';
+import { UpdateExpenseDto } from './dto/update-expense.dto.js';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
 import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto.js';
 import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto.js';
@@ -1641,6 +1645,367 @@ async receivePurchaseOrder(
       },
     });
   });
+}
+
+// EXPENSE CATEGORIES
+
+async createExpenseCategory(
+  businessId: string,
+  dto: CreateExpenseCategoryDto,
+) {
+  const name = dto.name.trim();
+
+  if (!name) {
+    throw new BadRequestException('Category name cannot be empty.');
+  }
+
+  const category = await this.prisma.expenseCategory.create({
+    data: {
+      businessId,
+      name,
+      description: dto.description?.trim() || null,
+    },
+  });
+
+  return {
+    message: 'Expense category created successfully.',
+    category,
+  };
+}
+
+async findExpenseCategories(businessId: string) {
+  return this.prisma.expenseCategory.findMany({
+    where: { businessId },
+    include: {
+      _count: { select: { expenses: true } },
+    },
+    orderBy: { name: 'asc' },
+  });
+}
+
+async findExpenseCategory(
+  businessId: string,
+  categoryId: string,
+) {
+  const category = await this.prisma.expenseCategory.findFirst({
+    where: { id: categoryId, businessId },
+    include: {
+      _count: { select: { expenses: true } },
+    },
+  });
+
+  if (!category) {
+    throw new NotFoundException('Expense category not found.');
+  }
+
+  return category;
+}
+
+async updateExpenseCategory(
+  businessId: string,
+  categoryId: string,
+  dto: UpdateExpenseCategoryDto,
+) {
+  const existing = await this.prisma.expenseCategory.findFirst({
+    where: { id: categoryId, businessId },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new NotFoundException('Expense category not found.');
+  }
+
+  const data: {
+    name?: string;
+    description?: string | null;
+  } = {};
+
+  if (dto.name !== undefined) {
+    const name = dto.name.trim();
+
+    if (!name) {
+      throw new BadRequestException('Category name cannot be empty.');
+    }
+
+    data.name = name;
+  }
+
+  if (dto.description !== undefined) {
+    data.description = dto.description.trim() || null;
+  }
+
+  const category = await this.prisma.expenseCategory.update({
+    where: { id: existing.id },
+    data,
+  });
+
+  return {
+    message: 'Expense category updated successfully.',
+    category,
+  };
+}
+
+async deleteExpenseCategory(
+  businessId: string,
+  categoryId: string,
+) {
+  const category = await this.prisma.expenseCategory.findFirst({
+    where: { id: categoryId, businessId },
+    select: {
+      id: true,
+      _count: { select: { expenses: true } },
+    },
+  });
+
+  if (!category) {
+    throw new NotFoundException('Expense category not found.');
+  }
+
+  if (category._count.expenses > 0) {
+    throw new ConflictException(
+      'Category cannot be deleted because expenses reference it.',
+    );
+  }
+
+  await this.prisma.expenseCategory.delete({
+    where: { id: category.id },
+  });
+
+  return { message: 'Expense category deleted successfully.' };
+}
+
+// EXPENSES
+
+async createExpense(
+  businessId: string,
+  dto: CreateExpenseDto,
+) {
+  const category = await this.prisma.expenseCategory.findFirst({
+    where: { id: dto.categoryId, businessId },
+    select: { id: true },
+  });
+
+  if (!category) {
+    throw new NotFoundException('Expense category not found.');
+  }
+
+  const description = dto.description.trim();
+
+  if (!description) {
+    throw new BadRequestException('Expense description cannot be empty.');
+  }
+
+  const expense = await this.prisma.expense.create({
+    data: {
+      businessId,
+      categoryId: category.id,
+      description,
+      amount: new Prisma.Decimal(dto.amount),
+      method: dto.method,
+      reference: dto.reference?.trim() || null,
+      payee: dto.payee?.trim() || null,
+      expenseDate: dto.expenseDate
+        ? new Date(dto.expenseDate)
+        : new Date(),
+      notes: dto.notes?.trim() || null,
+    },
+    include: { category: true },
+  });
+
+  return {
+    message: 'Expense recorded successfully.',
+    expense,
+  };
+}
+
+async findExpenses(
+  businessId: string,
+  filters: {
+    categoryId?: string;
+    method?: PaymentMethod;
+    fromDate?: string;
+    toDate?: string;
+  } = {},
+) {
+  const expenseDate: Prisma.DateTimeFilter = {};
+
+  if (filters.fromDate) {
+    expenseDate.gte = new Date(filters.fromDate);
+  }
+
+  if (filters.toDate) {
+    expenseDate.lte = new Date(filters.toDate);
+  }
+
+  return this.prisma.expense.findMany({
+    where: {
+      businessId,
+      ...(filters.categoryId && { categoryId: filters.categoryId }),
+      ...(filters.method && { method: filters.method }),
+      ...(Object.keys(expenseDate).length > 0 && { expenseDate }),
+    },
+    include: { category: true },
+    orderBy: { expenseDate: 'desc' },
+  });
+}
+
+async findExpense(
+  businessId: string,
+  expenseId: string,
+) {
+  const expense = await this.prisma.expense.findFirst({
+    where: { id: expenseId, businessId },
+    include: { category: true },
+  });
+
+  if (!expense) {
+    throw new NotFoundException('Expense not found.');
+  }
+
+  return expense;
+}
+
+async updateExpense(
+  businessId: string,
+  expenseId: string,
+  dto: UpdateExpenseDto,
+) {
+  const existing = await this.prisma.expense.findFirst({
+    where: { id: expenseId, businessId },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new NotFoundException('Expense not found.');
+  }
+
+  if (dto.categoryId) {
+    const category = await this.prisma.expenseCategory.findFirst({
+      where: { id: dto.categoryId, businessId },
+      select: { id: true },
+    });
+
+    if (!category) {
+      throw new NotFoundException('Expense category not found.');
+    }
+  }
+
+  const data: Prisma.ExpenseUpdateInput = {};
+
+  if (dto.categoryId !== undefined) {
+    data.category = {
+      connect: {
+        businessId_id: {
+          businessId,
+          id: dto.categoryId,
+        },
+      },
+    };
+  }
+
+  if (dto.description !== undefined) {
+    const description = dto.description.trim();
+
+    if (!description) {
+      throw new BadRequestException(
+        'Expense description cannot be empty.',
+      );
+    }
+
+    data.description = description;
+  }
+
+  if (dto.amount !== undefined) {
+    data.amount = new Prisma.Decimal(dto.amount);
+  }
+
+  if (dto.method !== undefined) data.method = dto.method;
+  if (dto.reference !== undefined) data.reference = dto.reference.trim() || null;
+  if (dto.payee !== undefined) data.payee = dto.payee.trim() || null;
+  if (dto.notes !== undefined) data.notes = dto.notes.trim() || null;
+
+  if (dto.expenseDate !== undefined) {
+    data.expenseDate = new Date(dto.expenseDate);
+  }
+
+  const expense = await this.prisma.expense.update({
+    where: { id: existing.id },
+    data,
+    include: { category: true },
+  });
+
+  return {
+    message: 'Expense updated successfully.',
+    expense,
+  };
+}
+
+async deleteExpense(
+  businessId: string,
+  expenseId: string,
+) {
+  const expense = await this.prisma.expense.findFirst({
+    where: { id: expenseId, businessId },
+    select: { id: true },
+  });
+
+  if (!expense) {
+    throw new NotFoundException('Expense not found.');
+  }
+
+  await this.prisma.expense.delete({
+    where: { id: expense.id },
+  });
+
+  return { message: 'Expense deleted successfully.' };
+}
+
+async getExpenseSummary(
+  businessId: string,
+  fromDate?: string,
+  toDate?: string,
+) {
+  const expenseDate: Prisma.DateTimeFilter = {};
+
+  if (fromDate) expenseDate.gte = new Date(fromDate);
+  if (toDate) expenseDate.lte = new Date(toDate);
+
+  const where: Prisma.ExpenseWhereInput = {
+    businessId,
+    ...(Object.keys(expenseDate).length > 0 && { expenseDate }),
+  };
+
+  const [aggregate, byCategory] = await Promise.all([
+    this.prisma.expense.aggregate({
+      where,
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+    this.prisma.expense.groupBy({
+      by: ['categoryId'],
+      where,
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+  ]);
+
+  const categories = await this.prisma.expenseCategory.findMany({
+    where: {
+      businessId,
+      id: { in: byCategory.map((item) => item.categoryId) },
+    },
+    select: { id: true, name: true },
+  });
+
+  return {
+    totalAmount: aggregate._sum.amount ?? new Prisma.Decimal(0),
+    expenseCount: aggregate._count.id,
+    byCategory: byCategory.map((item) => ({
+      category: categories.find((category) => category.id === item.categoryId),
+      totalAmount: item._sum.amount ?? new Prisma.Decimal(0),
+      expenseCount: item._count.id,
+    })),
+  };
 }
 
 async createSupplier(

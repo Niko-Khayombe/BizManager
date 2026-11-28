@@ -17,20 +17,22 @@ model Business {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  roles          Role[]
-  memberships    BusinessMembership[]
-  customers      Customer[]
-  categories     Category[]
-  products       Product[]
-  stockLocations StockLocation[]
-  productStocks  ProductStock[]
-  stockMovements StockMovement[]
-  quotes         Quote[]
-  sales          Sale[]
-  invoices       Invoice[]
-  payments       Payment[]
-  suppliers      Supplier[]
-  purchaseOrders PurchaseOrder[]
+  roles             Role[]
+  memberships       BusinessMembership[]
+  customers         Customer[]
+  categories        Category[]
+  products          Product[]
+  stockLocations    StockLocation[]
+  productStocks     ProductStock[]
+  stockMovements    StockMovement[]
+  quotes            Quote[]
+  sales             Sale[]
+  invoices          Invoice[]
+  payments          Payment[]
+  suppliers         Supplier[]
+  purchaseOrders    PurchaseOrder[]
+  expenseCategories ExpenseCategory[]
+  expenses          Expense[]
 
   @@map("businesses")
 }
@@ -475,6 +477,47 @@ model Payment {
   @@unique([businessId, reference])
   @@index([businessId, invoiceId, paidAt])
   @@map("payments")
+}
+
+model ExpenseCategory {
+  id          String   @id @default(cuid())
+  businessId  String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  expenses Expense[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, name])
+  @@index([businessId])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id          String        @id @default(cuid())
+  businessId  String
+  categoryId  String
+  description String
+  amount      Decimal       @db.Decimal(14, 2)
+  method      PaymentMethod
+  reference   String?
+  payee       String?
+  expenseDate DateTime      @default(now())
+  notes       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  business Business        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  category ExpenseCategory @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, id])
+  @@index([businessId, expenseDate])
+  @@index([businessId, categoryId])
+  @@index([businessId, method])
+  @@map("expenses")
 }
 
 model PurchaseOrder {

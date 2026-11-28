@@ -125,6 +125,7 @@ export const ROLE_PERMISSION_KEYS = {
     'expenses.create',
     'expenses.read',
     'expenses.update',
+    'expenses.delete',
     'reports.read',
     'suppliers.create',
     'suppliers.read',

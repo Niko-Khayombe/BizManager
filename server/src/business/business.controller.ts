@@ -1,3 +1,8 @@
+import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto.js';
+import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto.js';
+import { CreateExpenseDto } from './dto/create-expense.dto.js';
+import { UpdateExpenseDto } from './dto/update-expense.dto.js';
+import { GetExpensesDto } from './dto/get-expenses.dto.js';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
 import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto.js';
 import { ReceivePurchaseOrderDto } from './dto/receive-purchase-order.dto.js';
@@ -316,6 +321,130 @@ deleteCategory(
       businessId,
       supplierId,
     );
+  }
+
+    // Expense categories
+
+  @Post(':businessId/expense-categories')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.create')
+  createExpenseCategory(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateExpenseCategoryDto,
+  ) {
+    return this.businessService.createExpenseCategory(businessId, dto);
+  }
+
+  @Get(':businessId/expense-categories')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.read')
+  findExpenseCategories(
+    @Param('businessId') businessId: string,
+  ) {
+    return this.businessService.findExpenseCategories(businessId);
+  }
+
+  @Get(':businessId/expense-categories/:categoryId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.read')
+  findExpenseCategory(
+    @Param('businessId') businessId: string,
+    @Param('categoryId') categoryId: string,
+  ) {
+    return this.businessService.findExpenseCategory(businessId, categoryId);
+  }
+
+  @Patch(':businessId/expense-categories/:categoryId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.update')
+  updateExpenseCategory(
+    @Param('businessId') businessId: string,
+    @Param('categoryId') categoryId: string,
+    @Body() dto: UpdateExpenseCategoryDto,
+  ) {
+    return this.businessService.updateExpenseCategory(
+      businessId,
+      categoryId,
+      dto,
+    );
+  }
+
+  @Delete(':businessId/expense-categories/:categoryId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.delete')
+  deleteExpenseCategory(
+    @Param('businessId') businessId: string,
+    @Param('categoryId') categoryId: string,
+  ) {
+    return this.businessService.deleteExpenseCategory(businessId, categoryId);
+  }
+
+  // Expenses
+
+  @Post(':businessId/expenses')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.create')
+  createExpense(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateExpenseDto,
+  ) {
+    return this.businessService.createExpense(businessId, dto);
+  }
+
+  @Get(':businessId/expenses')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.read')
+  findExpenses(
+    @Param('businessId') businessId: string,
+    @Query() filters: GetExpensesDto,
+  ) {
+    return this.businessService.findExpenses(businessId, filters);
+  }
+
+  // Keep summary before :expenseId to avoid route conflicts.
+  @Get(':businessId/expenses/summary')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.read')
+  getExpenseSummary(
+    @Param('businessId') businessId: string,
+    @Query() filters: GetExpensesDto,
+  ) {
+    return this.businessService.getExpenseSummary(
+      businessId,
+      filters.fromDate,
+      filters.toDate,
+    );
+  }
+
+  @Get(':businessId/expenses/:expenseId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.read')
+  findExpense(
+    @Param('businessId') businessId: string,
+    @Param('expenseId') expenseId: string,
+  ) {
+    return this.businessService.findExpense(businessId, expenseId);
+  }
+
+  @Patch(':businessId/expenses/:expenseId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.update')
+  updateExpense(
+    @Param('businessId') businessId: string,
+    @Param('expenseId') expenseId: string,
+    @Body() dto: UpdateExpenseDto,
+  ) {
+    return this.businessService.updateExpense(businessId, expenseId, dto);
+  }
+
+  @Delete(':businessId/expenses/:expenseId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('expenses.delete')
+  deleteExpense(
+    @Param('businessId') businessId: string,
+    @Param('expenseId') expenseId: string,
+  ) {
+    return this.businessService.deleteExpense(businessId, expenseId);
   }
 
   @Get(':businessId/customers')
