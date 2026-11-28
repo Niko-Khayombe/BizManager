@@ -27,6 +27,8 @@ model Business {
   stockMovements StockMovement[]
   quotes         Quote[]
   sales          Sale[]
+  invoices       Invoice[]
+  payments       Payment[]
 
   @@map("businesses")
 }
@@ -118,8 +120,9 @@ model Customer {
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
-  quotes Quote[]
-  sales  Sale[]
+  quotes   Quote[]
+  sales    Sale[]
+  invoices Invoice[]
 
   @@unique([businessId, id])
   @@index([businessId])
@@ -194,6 +197,24 @@ enum SaleStatus {
   DRAFT
   COMPLETED
   CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  MPESA
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  OTHER
 }
 
 model StockLocation {
@@ -325,6 +346,7 @@ model Sale {
   customer Customer?  @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
   quote    Quote?     @relation(fields: [businessId, quoteId], references: [businessId, id], onDelete: Restrict)
   items    SaleItem[]
+  invoice  Invoice?
 
   @@unique([businessId, saleNumber])
   @@unique([businessId, id])
@@ -354,4 +376,71 @@ model SaleItem {
   @@index([businessId, productId])
   @@index([businessId, locationId])
   @@map("sale_items")
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  businessId    String
+  customerId    String?
+  saleId        String        @unique
+  invoiceNumber String
+  status        InvoiceStatus @default(DRAFT)
+  issueDate     DateTime      @default(now())
+  dueDate       DateTime?
+  subtotal      Decimal       @default(0) @db.Decimal(14, 2)
+  discount      Decimal       @default(0) @db.Decimal(14, 2)
+  tax           Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @default(0) @db.Decimal(14, 2)
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer Customer?     @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
+  sale     Sale          @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
+  items    InvoiceItem[]
+  payments Payment[]
+
+  @@unique([businessId, invoiceNumber])
+  @@unique([businessId, id])
+  @@unique([businessId, saleId])
+  @@index([businessId, status, issueDate])
+  @@index([businessId, customerId])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  businessId  String
+  invoiceId   String
+  productId   String?
+  description String
+  quantity    Decimal @db.Decimal(14, 3)
+  unitPrice   Decimal @db.Decimal(14, 2)
+  discount    Decimal @default(0) @db.Decimal(14, 2)
+  total       Decimal @db.Decimal(14, 2)
+
+  invoice Invoice @relation(fields: [businessId, invoiceId], references: [businessId, id], onDelete: Cascade)
+
+  @@index([businessId, invoiceId])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id         String        @id @default(cuid())
+  businessId String
+  invoiceId  String
+  amount     Decimal       @db.Decimal(14, 2)
+  method     PaymentMethod
+  reference  String?
+  paidAt     DateTime      @default(now())
+  notes      String?
+  createdAt  DateTime      @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  invoice  Invoice  @relation(fields: [businessId, invoiceId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, reference])
+  @@index([businessId, invoiceId, paidAt])
+  @@map("payments")
 }

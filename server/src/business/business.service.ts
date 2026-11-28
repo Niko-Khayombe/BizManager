@@ -1,3 +1,11 @@
+import { CreateInvoiceDto } from './dto/create-invoice.dto.js';
+import { UpdateInvoiceDto } from './dto/update-invoice.dto.js';
+import { GetInvoicesDto } from './dto/get-invoices.dto.js';
+import { CreatePaymentDto } from './dto/create-payment.dto.js';
+import {
+  InvoiceStatus,
+  PaymentMethod,
+} from '@prisma/client';
 import { CreateQuoteDto } from './dto/create-quote.dto.js';
 import { UpdateQuoteDto } from './dto/update-quote.dto.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
@@ -2537,16 +2545,16 @@ async completeSale(businessId: string, saleId: string) {
 
     for (const item of sale.items) {
       const stock = await tx.productStock.updateMany({
-        where: {
-          businessId,
-          productId: item.productId,
-          locationId: item.locationId,
-          quantity: { gte: item.quantity },
-        },
-        data: {
-          quantity: { decrement: item.quantity },
-        },
-      });
+          where: {
+            businessId,
+            productId: item.productId,
+            locationId: item.locationId,
+            quantity: { gte: item.quantity },
+          },
+          data: {
+            quantity: { decrement: item.quantity },
+          },
+        });
 
       if (stock.count !== 1) {
         throw new BadRequestException(
@@ -2558,7 +2566,7 @@ async completeSale(businessId: string, saleId: string) {
         data: {
           businessId,
           productId: item.productId,
-          locationId: item.locationId,
+          fromLocationId: item.locationId,
           type: StockMovementType.ISSUE,
           quantity: item.quantity,
           reference: sale.saleNumber,
@@ -2623,6 +2631,402 @@ async cancelSale(businessId: string, saleId: string) {
     include: {
       customer: true,
       items: { include: { product: true, location: true } },
+    },
+  });
+}
+
+async createInvoice(businessId: string, dto: CreateInvoiceDto) {
+  return this.prisma.$transaction(async (tx) => {
+    const sale = await tx.sale.findFirst({
+      where: {
+        id: dto.saleId,
+        businessId,
+      },
+      include: {
+        items: true,
+      },
+    });
+
+    if (!sale) {
+      throw new NotFoundException('Sale not found in this business.');
+    }
+
+    if (sale.status !== SaleStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Only completed sales can be invoiced.',
+      );
+    }
+
+    const existingInvoice = await tx.invoice.findFirst({
+      where: {
+        businessId,
+        saleId: sale.id,
+      },
+    });
+
+    if (existingInvoice) {
+      throw new ConflictException(
+        'An invoice already exists for this sale.',
+      );
+    }
+
+    const invoiceNumber =
+      `INV-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`;
+
+    const invoice = await tx.invoice.create({
+      data: {
+        businessId,
+        customerId: sale.customerId,
+        saleId: sale.id,
+        invoiceNumber,
+        issueDate: new Date(),
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+        subtotal: sale.subtotal,
+        discount: sale.discount,
+        tax: sale.tax,
+        total: sale.total,
+        notes: dto.notes,
+        items: {
+          create: sale.items.map((item) => ({
+            businessId,
+            productId: item.productId,
+            description: item.description,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            discount: item.discount,
+            total: item.total,
+          })),
+        },
+      },
+      include: {
+        customer: true,
+        items: true,
+        sale: true,
+      },
+    });
+
+    return invoice;
+  });
+}
+
+async findInvoices(businessId: string, dto: GetInvoicesDto) {
+  const page = dto.page ?? 1;
+  const limit = dto.limit ?? 20;
+
+  const where: Prisma.InvoiceWhereInput = {
+    businessId,
+    ...(dto.status ? { status: dto.status } : {}),
+    ...(dto.customerId ? { customerId: dto.customerId } : {}),
+    ...(dto.search
+      ? {
+          OR: [
+            {
+              invoiceNumber: {
+                contains: dto.search,
+                mode: 'insensitive',
+              },
+            },
+            {
+              customer: {
+                name: {
+                  contains: dto.search,
+                  mode: 'insensitive',
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [invoices, total] = await this.prisma.$transaction([
+    this.prisma.invoice.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        customer: true,
+        payments: true,
+        sale: true,
+      },
+    }),
+    this.prisma.invoice.count({ where }),
+  ]);
+
+  return {
+    data: invoices.map((invoice) => {
+      const paidAmount = invoice.payments.reduce(
+        (sum, payment) => sum.add(payment.amount),
+        new Prisma.Decimal(0),
+      );
+
+      return {
+        ...invoice,
+        paidAmount,
+        outstandingBalance: new Prisma.Decimal(invoice.total).sub(paidAmount),
+      };
+    }),
+    meta: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+}
+
+async findInvoice(businessId: string, invoiceId: string) {
+  const invoice = await this.prisma.invoice.findFirst({
+    where: {
+      id: invoiceId,
+      businessId,
+    },
+    include: {
+      customer: true,
+      sale: true,
+      items: true,
+      payments: {
+        orderBy: { paidAt: 'desc' },
+      },
+    },
+  });
+
+  if (!invoice) {
+    throw new NotFoundException('Invoice not found in this business.');
+  }
+
+  const paidAmount = invoice.payments.reduce(
+    (sum, payment) => sum.add(payment.amount),
+    new Prisma.Decimal(0),
+  );
+
+  return {
+    ...invoice,
+    paidAmount,
+    outstandingBalance: new Prisma.Decimal(invoice.total).sub(paidAmount),
+  };
+}
+
+async createPayment(
+  businessId: string,
+  invoiceId: string,
+  dto: CreatePaymentDto,
+) {
+  try {
+    return await this.prisma.$transaction(
+      async (tx) => {
+        const invoice = await tx.invoice.findFirst({
+          where: { id: invoiceId, businessId },
+        });
+
+        if (!invoice) {
+          throw new NotFoundException(
+            'Invoice not found in this business.',
+          );
+        }
+
+        if (
+          invoice.status === InvoiceStatus.DRAFT ||
+          invoice.status === InvoiceStatus.CANCELLED ||
+          invoice.status === InvoiceStatus.PAID
+        ) {
+          throw new BadRequestException(
+            'This invoice cannot receive payments.',
+          );
+        }
+
+        const existingPayments = await tx.payment.aggregate({
+          where: { businessId, invoiceId },
+          _sum: { amount: true },
+        });
+
+        const paidSoFar =
+          existingPayments._sum.amount ?? new Prisma.Decimal(0);
+
+        const amount = new Prisma.Decimal(dto.amount);
+        const balance = new Prisma.Decimal(invoice.total).sub(paidSoFar);
+
+        if (amount.lte(0)) {
+          throw new BadRequestException(
+            'Payment amount must be greater than zero.',
+          );
+        }
+
+        if (amount.gt(balance)) {
+          throw new BadRequestException(
+            'Payment amount exceeds the outstanding balance.',
+          );
+        }
+
+        const payment = await tx.payment.create({
+          data: {
+            businessId,
+            invoiceId,
+            amount,
+            method: dto.method,
+            reference: dto.reference?.trim() || undefined,
+            paidAt: dto.paidAt ? new Date(dto.paidAt) : new Date(),
+            notes: dto.notes,
+          },
+        });
+
+        const newPaidTotal = paidSoFar.add(amount);
+        const newBalance = new Prisma.Decimal(invoice.total).sub(
+          newPaidTotal,
+        );
+
+        let newStatus: InvoiceStatus;
+
+        if (newBalance.equals(0)) {
+          newStatus = InvoiceStatus.PAID;
+        } else if (
+          invoice.dueDate &&
+          invoice.dueDate < new Date()
+        ) {
+          newStatus = InvoiceStatus.OVERDUE;
+        } else {
+          newStatus = InvoiceStatus.PARTIALLY_PAID;
+        }
+
+        const updatedInvoice = await tx.invoice.update({
+          where: {
+            businessId_id: { businessId, id: invoiceId },
+          },
+          data: { status: newStatus },
+          include: {
+            customer: true,
+            payments: {
+              orderBy: { paidAt: 'desc' },
+            },
+          },
+        });
+
+        return {
+          payment,
+          invoice: updatedInvoice,
+          paidAmount: newPaidTotal,
+          outstandingBalance: newBalance,
+        };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictException(
+        'A payment with this reference already exists in this business.',
+      );
+    }
+
+    throw error;
+  }
+}
+
+async updateInvoice(
+  businessId: string,
+  invoiceId: string,
+  dto: UpdateInvoiceDto,
+) {
+  const invoice = await this.prisma.invoice.findFirst({
+    where: { id: invoiceId, businessId },
+  });
+
+  if (!invoice) {
+    throw new NotFoundException('Invoice not found in this business.');
+  }
+
+  if (invoice.status !== InvoiceStatus.DRAFT) {
+    throw new BadRequestException(
+      'Only draft invoices can be updated.',
+    );
+  }
+
+  return this.prisma.invoice.update({
+    where: {
+      businessId_id: { businessId, id: invoiceId },
+    },
+    data: {
+      ...(dto.dueDate !== undefined
+        ? { dueDate: new Date(dto.dueDate) }
+        : {}),
+      ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+    },
+    include: {
+      customer: true,
+      items: true,
+      sale: true,
+    },
+  });
+}
+
+async issueInvoice(businessId: string, invoiceId: string) {
+  const invoice = await this.prisma.invoice.findFirst({
+    where: { id: invoiceId, businessId },
+  });
+
+  if (!invoice) {
+    throw new NotFoundException('Invoice not found in this business.');
+  }
+
+  if (invoice.status !== InvoiceStatus.DRAFT) {
+    throw new BadRequestException(
+      'Only draft invoices can be issued.',
+    );
+  }
+
+  return this.prisma.invoice.update({
+    where: {
+      businessId_id: { businessId, id: invoiceId },
+    },
+    data: { status: InvoiceStatus.ISSUED },
+    include: {
+      customer: true,
+      items: true,
+      sale: true,
+    },
+  });
+}
+
+async cancelInvoice(businessId: string, invoiceId: string) {
+  const invoice = await this.prisma.invoice.findFirst({
+    where: { id: invoiceId, businessId },
+    include: { payments: true },
+  });
+
+  if (!invoice) {
+    throw new NotFoundException('Invoice not found in this business.');
+  }
+
+  if (
+    invoice.status !== InvoiceStatus.DRAFT &&
+    invoice.status !== InvoiceStatus.ISSUED &&
+    invoice.status !== InvoiceStatus.OVERDUE
+  ) {
+    throw new BadRequestException(
+      'This invoice cannot be cancelled.',
+    );
+  }
+
+  if (invoice.payments.length > 0) {
+    throw new BadRequestException(
+      'An invoice with recorded payments cannot be cancelled.',
+    );
+  }
+
+  return this.prisma.invoice.update({
+    where: {
+      businessId_id: { businessId, id: invoiceId },
+    },
+    data: { status: InvoiceStatus.CANCELLED },
+    include: {
+      customer: true,
+      items: true,
+      sale: true,
     },
   });
 }

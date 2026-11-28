@@ -1,3 +1,7 @@
+import { CreateInvoiceDto } from './dto/create-invoice.dto.js';
+import { UpdateInvoiceDto } from './dto/update-invoice.dto.js';
+import { GetInvoicesDto } from './dto/get-invoices.dto.js';
+import { CreatePaymentDto } from './dto/create-payment.dto.js';
 import { CreateQuoteDto } from './dto/create-quote.dto.js';
 import { UpdateQuoteDto } from './dto/update-quote.dto.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
@@ -579,6 +583,98 @@ findStockMovements(
     @Param('saleId') saleId: string,
   ) {
     return this.businessService.cancelSale(businessId, saleId);
+  }
+
+    // INVOICES AND PAYMENTS
+
+  @Post(':businessId/invoices')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('invoices.create')
+  createInvoice(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateInvoiceDto,
+  ) {
+    return this.businessService.createInvoice(businessId, dto);
+  }
+
+  @Get(':businessId/invoices')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('invoices.read')
+  findInvoices(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetInvoicesDto,
+  ) {
+    return this.businessService.findInvoices(businessId, dto);
+  }
+
+  @Get(':businessId/invoices/:invoiceId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('invoices.read')
+  findInvoice(
+    @Param('businessId') businessId: string,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.businessService.findInvoice(businessId, invoiceId);
+  }
+
+  @Patch(':businessId/invoices/:invoiceId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('invoices.update')
+  updateInvoice(
+    @Param('businessId') businessId: string,
+    @Param('invoiceId') invoiceId: string,
+    @Body() dto: UpdateInvoiceDto,
+  ) {
+    return this.businessService.updateInvoice(
+      businessId,
+      invoiceId,
+      dto,
+    );
+  }
+
+  @Post(':businessId/invoices/:invoiceId/issue')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('invoices.issue')
+  issueInvoice(
+    @Param('businessId') businessId: string,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.businessService.issueInvoice(businessId, invoiceId);
+  }
+
+  @Post(':businessId/invoices/:invoiceId/cancel')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('invoices.cancel')
+  cancelInvoice(
+    @Param('businessId') businessId: string,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.businessService.cancelInvoice(businessId, invoiceId);
+  }
+
+  @Post(':businessId/invoices/:invoiceId/payments')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('payments.create')
+  createPayment(
+    @Param('businessId') businessId: string,
+    @Param('invoiceId') invoiceId: string,
+    @Body() dto: CreatePaymentDto,
+  ) {
+    return this.businessService.createPayment(
+      businessId,
+      invoiceId,
+      dto,
+    );
+  }
+
+  @Get(':businessId/invoices/:invoiceId/payments')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('payments.read')
+  getInvoicePayments(
+    @Param('businessId') businessId: string,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.businessService.findInvoice(businessId, invoiceId);
   }
 
   @Get(':businessId')

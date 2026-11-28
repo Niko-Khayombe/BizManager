@@ -215,6 +215,18 @@ describe('BusinessService', () => {
       createMany: vi.fn(),
       deleteMany: vi.fn(),
     },
+    invoice: {
+      create: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      count: vi.fn(),
+    },
+    payment: {
+      create: vi.fn(),
+      findMany: vi.fn(),
+      aggregate: vi.fn(),
+    },
   };
 
   beforeEach(async () => {

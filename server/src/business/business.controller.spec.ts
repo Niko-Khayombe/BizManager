@@ -61,6 +61,13 @@ describe('BusinessController', () => {
     updateSale: vi.fn(),
     completeSale: vi.fn(),
     cancelSale: vi.fn(),
+    createInvoice: vi.fn(),
+    findInvoices: vi.fn(),
+    findInvoice: vi.fn(),
+    updateInvoice: vi.fn(),
+    issueInvoice: vi.fn(),
+    cancelInvoice: vi.fn(),
+    createPayment: vi.fn(),
   };
 
   beforeEach(async () => {

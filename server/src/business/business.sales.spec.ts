@@ -82,7 +82,7 @@ describe('BusinessService - Sales', () => {
       data: expect.objectContaining({
         businessId: 'business-123',
         productId: 'product-123',
-        locationId: 'location-123',
+        fromLocationId: 'location-123',
         type: StockMovementType.ISSUE,
         reference: 'SL-001',
       }),
