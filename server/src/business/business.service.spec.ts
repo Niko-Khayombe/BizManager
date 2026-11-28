@@ -2644,4 +2644,60 @@ it('should reject transfers when source stock is insufficient', async () => {
     expect(mockPrisma.sale.aggregate).not.toHaveBeenCalled();
   });
 });
+
+describe('getDashboard', () => {
+  it('should return dashboard metrics and recent records', async () => {
+    mockPrisma.sale.aggregate
+      .mockResolvedValueOnce({
+        _sum: { total: new Prisma.Decimal(5000) },
+        _count: { id: 10 },
+      })
+      .mockResolvedValueOnce({
+        _sum: { total: new Prisma.Decimal(1500) },
+        _count: { id: 3 },
+      });
+
+    mockPrisma.sale.findMany.mockResolvedValue([
+      { id: 'sale-1', total: new Prisma.Decimal(500) },
+    ]);
+
+    mockPrisma.invoice.findMany.mockResolvedValue([
+      {
+        id: 'invoice-1',
+        invoiceNumber: 'INV-001',
+        customer: { name: 'Customer One' },
+        status: 'ISSUED',
+        total: new Prisma.Decimal(1000),
+        dueDate: new Date('2026-12-01'),
+        payments: [
+          { amount: new Prisma.Decimal(200) },
+        ],
+      },
+    ]);
+
+    mockPrisma.product.findMany.mockResolvedValue([]);
+
+    mockPrisma.stockMovement.findMany.mockResolvedValue([
+      { id: 'movement-1' },
+    ]);
+
+    const result = await service.getDashboard('business-123');
+
+    expect(result.summary.totalRevenue).toEqual(
+      new Prisma.Decimal(5000),
+    );
+    expect(result.summary.totalCompletedSales).toBe(10);
+    expect(result.summary.monthlyRevenue).toEqual(
+      new Prisma.Decimal(1500),
+    );
+    expect(result.summary.monthlySalesCount).toBe(3);
+    expect(result.summary.outstandingInvoiceTotal).toEqual(
+      new Prisma.Decimal(800),
+    );
+    expect(result.summary.lowStockCount).toBe(0);
+    expect(result.recentSales).toHaveLength(1);
+    expect(result.outstandingInvoices).toHaveLength(1);
+    expect(result.recentStockMovements).toHaveLength(1);
+  });
+});
 });

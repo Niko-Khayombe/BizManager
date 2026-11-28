@@ -402,6 +402,17 @@ deleteCategory(
     return this.businessService.findExpenses(businessId, filters);
   }
 
+
+  @Get(':businessId/dashboard')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('reports.read')
+  getDashboard(
+    @Param('businessId') businessId: string,
+  ) {
+    return this.businessService.getDashboard(businessId);
+  }
+
+
   @Get(':businessId/reports/financial')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
   @RequirePermissions('reports.read')

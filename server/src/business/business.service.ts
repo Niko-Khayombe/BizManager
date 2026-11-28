@@ -1961,6 +1961,124 @@ async deleteExpense(
   return { message: 'Expense deleted successfully.' };
 }
 
+
+async getDashboard(businessId: string) {
+  const now = new Date();
+  const startOfMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+  );
+
+  const [
+    totalSales,
+    monthlySales,
+    recentSales,
+    outstandingInvoices,
+    lowStock,
+    recentStockMovements,
+  ] = await Promise.all([
+    this.prisma.sale.aggregate({
+      where: {
+        businessId,
+        status: SaleStatus.COMPLETED,
+      },
+      _sum: { total: true },
+      _count: { id: true },
+    }),
+
+    this.prisma.sale.aggregate({
+      where: {
+        businessId,
+        status: SaleStatus.COMPLETED,
+        completedAt: { gte: startOfMonth },
+      },
+      _sum: { total: true },
+      _count: { id: true },
+    }),
+
+    this.prisma.sale.findMany({
+      where: {
+        businessId,
+        status: SaleStatus.COMPLETED,
+      },
+      include: { customer: true },
+      orderBy: { completedAt: 'desc' },
+      take: 5,
+    }),
+
+    this.prisma.invoice.findMany({
+      where: {
+        businessId,
+        status: {
+          in: [
+            InvoiceStatus.ISSUED,
+            InvoiceStatus.PARTIALLY_PAID,
+            InvoiceStatus.OVERDUE,
+          ],
+        },
+      },
+      include: {
+        customer: true,
+        payments: {
+          select: { amount: true },
+        },
+      },
+      orderBy: { dueDate: 'asc' },
+      take: 5,
+    }),
+
+    this.findLowStockProducts(businessId),
+
+    this.prisma.stockMovement.findMany({
+      where: { businessId },
+      include: { product: true },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    }),
+  ]);
+
+  const outstandingItems = outstandingInvoices.map((invoice) => {
+    const paidAmount = invoice.payments.reduce(
+      (sum, payment) => sum.add(payment.amount),
+      new Prisma.Decimal(0),
+    );
+
+    return {
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      customer: invoice.customer,
+      status: invoice.status,
+      total: invoice.total,
+      paidAmount,
+      outstandingBalance: new Prisma.Decimal(invoice.total).sub(
+        paidAmount,
+      ),
+      dueDate: invoice.dueDate,
+    };
+  });
+
+  const outstandingTotal = outstandingItems.reduce(
+    (sum, invoice) => sum.add(invoice.outstandingBalance),
+    new Prisma.Decimal(0),
+  );
+
+  return {
+    summary: {
+      totalRevenue: totalSales._sum.total ?? new Prisma.Decimal(0),
+      totalCompletedSales: totalSales._count.id,
+      monthlyRevenue: monthlySales._sum.total ?? new Prisma.Decimal(0),
+      monthlySalesCount: monthlySales._count.id,
+      outstandingInvoiceTotal: outstandingTotal,
+      outstandingInvoiceCount: outstandingItems.length,
+      lowStockCount: lowStock.total,
+    },
+    recentSales,
+    outstandingInvoices: outstandingItems,
+    lowStockProducts: lowStock.products.slice(0, 5),
+    recentStockMovements,
+  };
+}
+
+
 async getFinancialSummary(
   businessId: string,
   dto: GetFinancialReportDto,

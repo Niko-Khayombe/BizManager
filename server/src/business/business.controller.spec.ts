@@ -69,6 +69,7 @@ describe('BusinessController', () => {
     cancelInvoice: vi.fn(),
     createPayment: vi.fn(),
     getFinancialSummary: vi.fn(),
+    getDashboard: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -1353,6 +1354,15 @@ describe('deleteCategory', () => {
       ),
     ).toEqual(['quotes.create']);
   });
+});
+
+it('should require reports.read permission for dashboard', () => {
+  expect(
+    Reflect.getMetadata(
+      PERMISSIONS_KEY,
+      BusinessController.prototype.getDashboard,
+    ),
+  ).toEqual(['reports.read']);
 });
 
 it('should require reports.read permission for financial reports', () => {
