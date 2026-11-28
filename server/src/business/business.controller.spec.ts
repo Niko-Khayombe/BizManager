@@ -50,6 +50,17 @@ describe('BusinessController', () => {
     findStockLevels: vi.fn(),
     findLowStockProducts: vi.fn(),
     findStockMovements: vi.fn(),
+    createQuote: vi.fn(),
+    findQuotes: vi.fn(),
+    findQuote: vi.fn(),
+    updateQuote: vi.fn(),
+    updateQuoteStatus: vi.fn(),
+    createSale: vi.fn(),
+    findSales: vi.fn(),
+    findSale: vi.fn(),
+    updateSale: vi.fn(),
+    completeSale: vi.fn(),
+    cancelSale: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -1264,4 +1275,75 @@ describe('deleteCategory', () => {
 ).toEqual(['inventory.stock.transfer']);
     });
   });
+
+  describe('Sales and quotations', () => {
+  it('should create a sale', async () => {
+    const dto = {
+      items: [
+        {
+          productId: 'product-123',
+          locationId: 'location-123',
+          quantity: 2,
+          unitPrice: 100,
+        },
+      ],
+    };
+
+    mockBusinessService.createSale.mockResolvedValue({
+      sale: { id: 'sale-123' },
+    });
+
+    const result = await controller.createSale('business-123', dto);
+
+    expect(mockBusinessService.createSale).toHaveBeenCalledWith(
+      'business-123',
+      dto,
+    );
+    expect(result.sale.id).toBe('sale-123');
+  });
+
+  it('should complete a sale', async () => {
+    mockBusinessService.completeSale.mockResolvedValue({
+      sale: { id: 'sale-123', status: 'COMPLETED' },
+    });
+
+    const result = await controller.completeSale(
+      'business-123',
+      'sale-123',
+    );
+
+    expect(mockBusinessService.completeSale).toHaveBeenCalledWith(
+      'business-123',
+      'sale-123',
+    );
+    expect(result.sale.status).toBe('COMPLETED');
+  });
+
+  it('should require sales.create permission', () => {
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        BusinessController.prototype.createSale,
+      ),
+    ).toEqual(['sales.create']);
+  });
+
+  it('should require sales.cancel permission', () => {
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        BusinessController.prototype.cancelSale,
+      ),
+    ).toEqual(['sales.cancel']);
+  });
+
+  it('should require quotes.create permission', () => {
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        BusinessController.prototype.createQuote,
+      ),
+    ).toEqual(['quotes.create']);
+  });
+});
 });

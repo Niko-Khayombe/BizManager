@@ -25,6 +25,8 @@ model Business {
   stockLocations StockLocation[]
   productStocks  ProductStock[]
   stockMovements StockMovement[]
+  quotes         Quote[]
+  sales          Sale[]
 
   @@map("businesses")
 }
@@ -116,6 +118,10 @@ model Customer {
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
+  quotes Quote[]
+  sales  Sale[]
+
+  @@unique([businessId, id])
   @@index([businessId])
   @@index([businessId, name])
   @@map("customers")
@@ -157,6 +163,8 @@ model Product {
 
   stocks         ProductStock[]
   stockMovements StockMovement[]
+  quoteItems     QuoteItem[]
+  saleItems      SaleItem[]
 
   @@unique([businessId, sku])
   @@unique([businessId, id])
@@ -173,6 +181,21 @@ enum StockMovementType {
   TRANSFER
 }
 
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CONVERTED
+}
+
+enum SaleStatus {
+  DRAFT
+  COMPLETED
+  CANCELLED
+}
+
 model StockLocation {
   id          String   @id @default(cuid())
   businessId  String
@@ -186,6 +209,8 @@ model StockLocation {
   productStocks ProductStock[]
   movementsFrom StockMovement[] @relation("MovementFromLocation")
   movementsTo   StockMovement[] @relation("MovementToLocation")
+
+  saleItems SaleItem[]
 
   @@unique([businessId, id])
   @@unique([businessId, name])
@@ -232,4 +257,101 @@ model StockMovement {
   @@index([businessId, fromLocationId])
   @@index([businessId, toLocationId])
   @@map("stock_movements")
+}
+
+model Quote {
+  id          String      @id @default(cuid())
+  businessId  String
+  customerId  String?
+  quoteNumber String
+  status      QuoteStatus @default(DRAFT)
+  subtotal    Decimal     @default(0) @db.Decimal(14, 2)
+  discount    Decimal     @default(0) @db.Decimal(14, 2)
+  tax         Decimal     @default(0) @db.Decimal(14, 2)
+  total       Decimal     @default(0) @db.Decimal(14, 2)
+  validUntil  DateTime?
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  business Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer Customer?   @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
+  items    QuoteItem[]
+  sale     Sale?
+
+  @@unique([businessId, quoteNumber])
+  @@unique([businessId, id])
+  @@index([businessId, status, createdAt])
+  @@index([businessId, customerId])
+  @@map("quotes")
+}
+
+model QuoteItem {
+  id          String  @id @default(cuid())
+  businessId  String
+  quoteId     String
+  productId   String
+  description String
+  quantity    Decimal @db.Decimal(14, 3)
+  unitPrice   Decimal @db.Decimal(14, 2)
+  discount    Decimal @default(0) @db.Decimal(14, 2)
+  total       Decimal @db.Decimal(14, 2)
+
+  quote   Quote   @relation(fields: [businessId, quoteId], references: [businessId, id], onDelete: Cascade)
+  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  @@index([businessId, quoteId])
+  @@index([businessId, productId])
+  @@map("quote_items")
+}
+
+model Sale {
+  id          String     @id @default(cuid())
+  businessId  String
+  customerId  String?
+  quoteId     String?
+  saleNumber  String
+  status      SaleStatus @default(DRAFT)
+  subtotal    Decimal    @default(0) @db.Decimal(14, 2)
+  discount    Decimal    @default(0) @db.Decimal(14, 2)
+  tax         Decimal    @default(0) @db.Decimal(14, 2)
+  total       Decimal    @default(0) @db.Decimal(14, 2)
+  notes       String?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer Customer?  @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
+  quote    Quote?     @relation(fields: [businessId, quoteId], references: [businessId, id], onDelete: Restrict)
+  items    SaleItem[]
+
+  @@unique([businessId, saleNumber])
+  @@unique([businessId, id])
+  @@unique([businessId, quoteId])
+  @@index([businessId, status, createdAt])
+  @@index([businessId, customerId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id          String  @id @default(cuid())
+  businessId  String
+  saleId      String
+  productId   String
+  locationId  String
+  description String
+  quantity    Decimal @db.Decimal(14, 3)
+  unitPrice   Decimal @db.Decimal(14, 2)
+  discount    Decimal @default(0) @db.Decimal(14, 2)
+  total       Decimal @db.Decimal(14, 2)
+
+  sale     Sale          @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Cascade)
+  product  Product       @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+  location StockLocation @relation(fields: [businessId, locationId], references: [businessId, id], onDelete: Restrict)
+
+  @@index([businessId, saleId])
+  @@index([businessId, productId])
+  @@index([businessId, locationId])
+  @@map("sale_items")
 }

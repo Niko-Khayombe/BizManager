@@ -1,3 +1,10 @@
+import { CreateQuoteDto } from './dto/create-quote.dto.js';
+import { UpdateQuoteDto } from './dto/update-quote.dto.js';
+import { CreateSaleDto } from './dto/create-sale.dto.js';
+import { UpdateSaleDto } from './dto/update-sale.dto.js';
+import { GetSalesDto, GetQuotesDto } from './dto/get-sales.dto.js';
+import { QuoteStatus, SaleStatus } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
 import { GetStockLevelsDto } from './dto/get-stock-levels.dto.js';
 import { GetStockMovementsDto } from './dto/get-stock-movements.dto.js';
 import { CreateStockLocationDto } from './dto/create-stock-location.dto.js';
@@ -1855,6 +1862,769 @@ async findStockMovements(
       totalPages: Math.ceil(total / limit),
     },
   };
+}
+
+async createQuote(businessId: string, dto: CreateQuoteDto) {
+  if (!dto.items?.length) {
+    throw new BadRequestException('A quotation must contain at least one item.');
+  }
+
+  return this.prisma.$transaction(async (tx) => {
+    if (dto.customerId) {
+      const customer = await tx.customer.findFirst({
+        where: { id: dto.customerId, businessId },
+      });
+
+      if (!customer) {
+        throw new NotFoundException('Customer not found in this business.');
+      }
+    }
+
+    const productIds = [...new Set(dto.items.map((item) => item.productId))];
+
+    const products = await tx.product.findMany({
+      where: {
+        businessId,
+        id: { in: productIds },
+        isActive: true,
+      },
+    });
+
+    if (products.length !== productIds.length) {
+      throw new NotFoundException('One or more active products were not found in this business.');
+    }
+
+    const productMap = new Map(products.map((product) => [product.id, product]));
+
+    let subtotal = new Prisma.Decimal(0);
+    let discountTotal = new Prisma.Decimal(0);
+
+    const items = dto.items.map((item) => {
+      const product = productMap.get(item.productId)!;
+      const quantity = new Prisma.Decimal(item.quantity);
+      const unitPrice = new Prisma.Decimal(item.unitPrice);
+      const discount = new Prisma.Decimal(item.discount ?? 0);
+      const gross = quantity.mul(unitPrice);
+
+      if (discount.gt(gross)) {
+        throw new BadRequestException(`Discount exceeds item value for ${product.name}.`);
+      }
+
+      const total = gross.sub(discount);
+      subtotal = subtotal.add(gross);
+      discountTotal = discountTotal.add(discount);
+
+      return {
+        businessId,
+        productId: product.id,
+        description: product.name,
+        quantity,
+        unitPrice,
+        discount,
+        total,
+      };
+    });
+
+    const quote = await tx.quote.create({
+      data: {
+        businessId,
+        customerId: dto.customerId ?? null,
+        quoteNumber: `QT-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`,
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
+        notes: dto.notes?.trim() || null,
+        subtotal,
+        discount: discountTotal,
+        total: subtotal.sub(discountTotal),
+        items: { create: items },
+      },
+      include: {
+        customer: true,
+        items: { include: { product: true } },
+      },
+    });
+
+    return {
+      message: 'Quotation created successfully.',
+      quote,
+    };
+  });
+}
+
+async findQuotes(businessId: string, dto: GetQuotesDto) {
+  const page = dto.page ?? 1;
+  const limit = dto.limit ?? 20;
+
+  const where: Prisma.QuoteWhereInput = {
+    businessId,
+    ...(dto.status ? { status: dto.status } : {}),
+    ...(dto.customerId ? { customerId: dto.customerId } : {}),
+    ...(dto.search
+      ? {
+          OR: [
+            { quoteNumber: { contains: dto.search, mode: 'insensitive' } },
+            {
+              customer: {
+                is: {
+                  name: { contains: dto.search, mode: 'insensitive' },
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [quotes, total] = await Promise.all([
+    this.prisma.quote.findMany({
+      where,
+      include: {
+        customer: true,
+        items: { include: { product: true } },
+        sale: { select: { id: true, saleNumber: true, status: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    this.prisma.quote.count({ where }),
+  ]);
+
+  return {
+    quotes,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+}
+
+async findQuote(businessId: string, quoteId: string) {
+  const quote = await this.prisma.quote.findFirst({
+    where: {
+      id: quoteId,
+      businessId,
+    },
+    include: {
+      customer: true,
+      items: {
+        include: { product: true },
+      },
+      sale: {
+        select: {
+          id: true,
+          saleNumber: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!quote) {
+    throw new NotFoundException('Quotation not found in this business.');
+  }
+
+  return quote;
+}
+
+async updateQuote(
+  businessId: string,
+  quoteId: string,
+  dto: UpdateQuoteDto,
+) {
+  return this.prisma.$transaction(async (tx) => {
+    const existing = await tx.quote.findFirst({
+      where: { id: quoteId, businessId },
+      include: { items: true },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Quotation not found in this business.');
+    }
+
+    if (existing.status !== QuoteStatus.DRAFT) {
+      throw new BadRequestException('Only draft quotations can be updated.');
+    }
+
+    if (dto.customerId !== undefined && dto.customerId !== null) {
+      const customer = await tx.customer.findFirst({
+        where: { id: dto.customerId, businessId },
+      });
+
+      if (!customer) {
+        throw new NotFoundException('Customer not found in this business.');
+      }
+    }
+
+    let subtotal = existing.subtotal;
+    let discountTotal = existing.discount;
+
+    if (dto.items !== undefined) {
+      if (!dto.items.length) {
+        throw new BadRequestException('A quotation must contain at least one item.');
+      }
+
+      const productIds = [...new Set(dto.items.map((item) => item.productId))];
+
+      const products = await tx.product.findMany({
+        where: {
+          businessId,
+          id: { in: productIds },
+          isActive: true,
+        },
+      });
+
+      if (products.length !== productIds.length) {
+        throw new NotFoundException('One or more active products were not found in this business.');
+      }
+
+      const productMap = new Map(products.map((product) => [product.id, product]));
+
+      subtotal = new Prisma.Decimal(0);
+      discountTotal = new Prisma.Decimal(0);
+
+      const items = dto.items.map((item) => {
+        const product = productMap.get(item.productId)!;
+        const quantity = new Prisma.Decimal(item.quantity);
+        const unitPrice = new Prisma.Decimal(item.unitPrice);
+        const discount = new Prisma.Decimal(item.discount ?? 0);
+        const gross = quantity.mul(unitPrice);
+
+        if (discount.gt(gross)) {
+          throw new BadRequestException(`Discount exceeds item value for ${product.name}.`);
+        }
+
+        const total = gross.sub(discount);
+        subtotal = subtotal.add(gross);
+        discountTotal = discountTotal.add(discount);
+
+        return {
+          businessId,
+          quoteId,
+          productId: product.id,
+          description: product.name,
+          quantity,
+          unitPrice,
+          discount,
+          total,
+        };
+      });
+
+      await tx.quoteItem.deleteMany({
+        where: { businessId, quoteId },
+      });
+
+      await tx.quoteItem.createMany({ data: items });
+    }
+
+    const quote = await tx.quote.update({
+      where: {
+        businessId_id: { businessId, id: quoteId },
+      },
+      data: {
+        ...(dto.customerId !== undefined
+          ? { customerId: dto.customerId || null }
+          : {}),
+        ...(dto.validUntil !== undefined
+          ? { validUntil: dto.validUntil ? new Date(dto.validUntil) : null }
+          : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+        ...(dto.items !== undefined
+          ? {
+              subtotal,
+              discount: discountTotal,
+              total: subtotal.sub(discountTotal),
+            }
+          : {}),
+      },
+      include: {
+        customer: true,
+        items: { include: { product: true } },
+      },
+    });
+
+    return {
+      message: 'Quotation updated successfully.',
+      quote,
+    };
+  });
+}
+
+async updateQuoteStatus(
+  businessId: string,
+  quoteId: string,
+  status: QuoteStatus,
+) {
+  const quote = await this.prisma.quote.findFirst({
+    where: { id: quoteId, businessId },
+  });
+
+  if (!quote) {
+    throw new NotFoundException('Quotation not found in this business.');
+  }
+
+  if (quote.status === QuoteStatus.CONVERTED) {
+    throw new BadRequestException('A converted quotation cannot be changed.');
+  }
+
+  const allowedTransitions: Record<QuoteStatus, QuoteStatus[]> = {
+    DRAFT: [QuoteStatus.SENT],
+    SENT: [
+      QuoteStatus.ACCEPTED,
+      QuoteStatus.REJECTED,
+      QuoteStatus.EXPIRED,
+    ],
+    ACCEPTED: [],
+    REJECTED: [],
+    EXPIRED: [],
+    CONVERTED: [],
+  };
+
+  if (!allowedTransitions[quote.status].includes(status)) {
+    throw new BadRequestException(
+      `Cannot change quotation status from ${quote.status} to ${status}.`,
+    );
+  }
+
+  return this.prisma.quote.update({
+    where: {
+      businessId_id: { businessId, id: quoteId },
+    },
+    data: { status },
+    include: {
+      customer: true,
+      items: { include: { product: true } },
+    },
+  });
+}
+
+async createSale(businessId: string, dto: CreateSaleDto) {
+  if (!dto.items?.length) {
+    throw new BadRequestException('A sale must contain at least one item.');
+  }
+
+  return this.prisma.$transaction(async (tx) => {
+    if (dto.customerId) {
+      const customer = await tx.customer.findFirst({
+        where: { id: dto.customerId, businessId },
+      });
+
+      if (!customer) {
+        throw new NotFoundException('Customer not found in this business.');
+      }
+    }
+
+    if (dto.quoteId) {
+      const quote = await tx.quote.findFirst({
+        where: {
+          id: dto.quoteId,
+          businessId,
+          status: QuoteStatus.ACCEPTED,
+        },
+      });
+
+      if (!quote) {
+        throw new BadRequestException(
+          'Only accepted quotations in this business can be converted to sales.',
+        );
+      }
+
+      const existingSale = await tx.sale.findFirst({
+        where: { businessId, quoteId: dto.quoteId },
+      });
+
+      if (existingSale) {
+        throw new ConflictException('This quotation has already been converted.');
+      }
+    }
+
+    const productIds = [...new Set(dto.items.map((item) => item.productId))];
+    const locationIds = [...new Set(dto.items.map((item) => item.locationId))];
+
+    const [products, locations] = await Promise.all([
+      tx.product.findMany({
+        where: { businessId, id: { in: productIds }, isActive: true },
+      }),
+      tx.stockLocation.findMany({
+        where: { businessId, id: { in: locationIds }, isActive: true },
+      }),
+    ]);
+
+    if (products.length !== productIds.length) {
+      throw new NotFoundException('One or more active products were not found in this business.');
+    }
+
+    if (locations.length !== locationIds.length) {
+      throw new NotFoundException('One or more active stock locations were not found in this business.');
+    }
+
+    const productMap = new Map(products.map((product) => [product.id, product]));
+
+    let subtotal = new Prisma.Decimal(0);
+    let discountTotal = new Prisma.Decimal(0);
+
+    const items = dto.items.map((item) => {
+      const product = productMap.get(item.productId)!;
+      const quantity = new Prisma.Decimal(item.quantity);
+      const unitPrice = new Prisma.Decimal(item.unitPrice);
+      const discount = new Prisma.Decimal(item.discount ?? 0);
+      const gross = quantity.mul(unitPrice);
+
+      if (discount.gt(gross)) {
+        throw new BadRequestException(`Discount exceeds item value for ${product.name}.`);
+      }
+
+      const total = gross.sub(discount);
+      subtotal = subtotal.add(gross);
+      discountTotal = discountTotal.add(discount);
+
+      return {
+        businessId,
+        productId: product.id,
+        locationId: item.locationId,
+        description: product.name,
+        quantity,
+        unitPrice,
+        discount,
+        total,
+      };
+    });
+
+    const sale = await tx.sale.create({
+      data: {
+        businessId,
+        customerId: dto.customerId ?? null,
+        quoteId: dto.quoteId ?? null,
+        saleNumber: `SL-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`,
+        notes: dto.notes?.trim() || null,
+        subtotal,
+        discount: discountTotal,
+        total: subtotal.sub(discountTotal),
+        items: { create: items },
+      },
+      include: {
+        customer: true,
+        items: {
+          include: { product: true, location: true },
+        },
+      },
+    });
+
+    return {
+      message: 'Sale created successfully.',
+      sale,
+    };
+  });
+}
+
+async findSales(businessId: string, dto: GetSalesDto) {
+  const page = dto.page ?? 1;
+  const limit = dto.limit ?? 20;
+
+  const where: Prisma.SaleWhereInput = {
+    businessId,
+    ...(dto.status ? { status: dto.status } : {}),
+    ...(dto.customerId ? { customerId: dto.customerId } : {}),
+    ...(dto.search
+      ? {
+          OR: [
+            { saleNumber: { contains: dto.search, mode: 'insensitive' } },
+            {
+              customer: {
+                is: {
+                  name: { contains: dto.search, mode: 'insensitive' },
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [sales, total] = await Promise.all([
+    this.prisma.sale.findMany({
+      where,
+      include: {
+        customer: true,
+        items: {
+          include: { product: true, location: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    this.prisma.sale.count({ where }),
+  ]);
+
+  return {
+    sales,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+}
+
+async findSale(businessId: string, saleId: string) {
+  const sale = await this.prisma.sale.findFirst({
+    where: {
+      id: saleId,
+      businessId,
+    },
+    include: {
+      customer: true,
+      quote: true,
+      items: {
+        include: {
+          product: true,
+          location: true,
+        },
+      },
+    },
+  });
+
+  if (!sale) {
+    throw new NotFoundException('Sale not found in this business.');
+  }
+
+  return sale;
+}
+
+async updateSale(
+  businessId: string,
+  saleId: string,
+  dto: UpdateSaleDto,
+) {
+  return this.prisma.$transaction(async (tx) => {
+    const existing = await tx.sale.findFirst({
+      where: { id: saleId, businessId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Sale not found in this business.');
+    }
+
+    if (existing.status !== SaleStatus.DRAFT) {
+      throw new BadRequestException('Only draft sales can be updated.');
+    }
+
+    if (dto.customerId) {
+      const customer = await tx.customer.findFirst({
+        where: { id: dto.customerId, businessId },
+      });
+
+      if (!customer) {
+        throw new NotFoundException('Customer not found in this business.');
+      }
+    }
+
+    let subtotal = existing.subtotal;
+    let discountTotal = existing.discount;
+
+    if (dto.items !== undefined) {
+      if (!dto.items.length) {
+        throw new BadRequestException('A sale must contain at least one item.');
+      }
+
+      const productIds = [...new Set(dto.items.map((item) => item.productId))];
+      const locationIds = [...new Set(dto.items.map((item) => item.locationId))];
+
+      const [products, locations] = await Promise.all([
+        tx.product.findMany({
+          where: { businessId, id: { in: productIds }, isActive: true },
+        }),
+        tx.stockLocation.findMany({
+          where: { businessId, id: { in: locationIds }, isActive: true },
+        }),
+      ]);
+
+      if (products.length !== productIds.length) {
+        throw new NotFoundException('One or more active products were not found in this business.');
+      }
+
+      if (locations.length !== locationIds.length) {
+        throw new NotFoundException('One or more active stock locations were not found in this business.');
+      }
+
+      const productMap = new Map(products.map((product) => [product.id, product]));
+
+      subtotal = new Prisma.Decimal(0);
+      discountTotal = new Prisma.Decimal(0);
+
+      const items = dto.items.map((item) => {
+        const product = productMap.get(item.productId)!;
+        const quantity = new Prisma.Decimal(item.quantity);
+        const unitPrice = new Prisma.Decimal(item.unitPrice);
+        const discount = new Prisma.Decimal(item.discount ?? 0);
+        const gross = quantity.mul(unitPrice);
+
+        if (discount.gt(gross)) {
+          throw new BadRequestException(`Discount exceeds item value for ${product.name}.`);
+        }
+
+        const total = gross.sub(discount);
+        subtotal = subtotal.add(gross);
+        discountTotal = discountTotal.add(discount);
+
+        return {
+          businessId,
+          saleId,
+          productId: product.id,
+          locationId: item.locationId,
+          description: product.name,
+          quantity,
+          unitPrice,
+          discount,
+          total,
+        };
+      });
+
+      await tx.saleItem.deleteMany({
+        where: { businessId, saleId },
+      });
+
+      await tx.saleItem.createMany({ data: items });
+    }
+
+    const sale = await tx.sale.update({
+      where: {
+        businessId_id: { businessId, id: saleId },
+      },
+      data: {
+        ...(dto.customerId !== undefined
+          ? { customerId: dto.customerId || null }
+          : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+        ...(dto.items !== undefined
+          ? {
+              subtotal,
+              discount: discountTotal,
+              total: subtotal.sub(discountTotal),
+            }
+          : {}),
+      },
+      include: {
+        customer: true,
+        items: { include: { product: true, location: true } },
+      },
+    });
+
+    return {
+      message: 'Sale updated successfully.',
+      sale,
+    };
+  });
+}
+
+async completeSale(businessId: string, saleId: string) {
+  return this.prisma.$transaction(async (tx) => {
+    const sale = await tx.sale.findFirst({
+      where: { id: saleId, businessId },
+      include: { items: true },
+    });
+
+    if (!sale) {
+      throw new NotFoundException('Sale not found in this business.');
+    }
+
+    if (sale.status !== SaleStatus.DRAFT) {
+      throw new BadRequestException('Only draft sales can be completed.');
+    }
+
+    for (const item of sale.items) {
+      const stock = await tx.productStock.updateMany({
+        where: {
+          businessId,
+          productId: item.productId,
+          locationId: item.locationId,
+          quantity: { gte: item.quantity },
+        },
+        data: {
+          quantity: { decrement: item.quantity },
+        },
+      });
+
+      if (stock.count !== 1) {
+        throw new BadRequestException(
+          `Insufficient stock for product ${item.productId} at location ${item.locationId}.`,
+        );
+      }
+
+      await tx.stockMovement.create({
+        data: {
+          businessId,
+          productId: item.productId,
+          locationId: item.locationId,
+          type: StockMovementType.ISSUE,
+          quantity: item.quantity,
+          reference: sale.saleNumber,
+          note: 'Stock deducted for completed sale.',
+        },
+      });
+    }
+
+    const completedSale = await tx.sale.update({
+      where: {
+        businessId_id: { businessId, id: saleId },
+      },
+      data: {
+        status: SaleStatus.COMPLETED,
+        completedAt: new Date(),
+      },
+      include: {
+        customer: true,
+        items: { include: { product: true, location: true } },
+      },
+    });
+
+    if (sale.quoteId) {
+      await tx.quote.update({
+        where: {
+          businessId_id: {
+            businessId,
+            id: sale.quoteId,
+          },
+        },
+        data: { status: QuoteStatus.CONVERTED },
+      });
+    }
+
+    return {
+      message: 'Sale completed and stock deducted successfully.',
+      sale: completedSale,
+    };
+  });
+}
+
+async cancelSale(businessId: string, saleId: string) {
+  const sale = await this.prisma.sale.findFirst({
+    where: { id: saleId, businessId },
+  });
+
+  if (!sale) {
+    throw new NotFoundException('Sale not found in this business.');
+  }
+
+  if (sale.status !== SaleStatus.DRAFT) {
+    throw new BadRequestException('Only draft sales can be cancelled.');
+  }
+
+  return this.prisma.sale.update({
+    where: {
+      businessId_id: { businessId, id: saleId },
+    },
+    data: {
+      status: SaleStatus.CANCELLED,
+    },
+    include: {
+      customer: true,
+      items: { include: { product: true, location: true } },
+    },
+  });
 }
 
 async findOne(businessId: string) {

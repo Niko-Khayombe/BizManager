@@ -1,3 +1,9 @@
+import { CreateQuoteDto } from './dto/create-quote.dto.js';
+import { UpdateQuoteDto } from './dto/update-quote.dto.js';
+import { CreateSaleDto } from './dto/create-sale.dto.js';
+import { UpdateSaleDto } from './dto/update-sale.dto.js';
+import { GetSalesDto, GetQuotesDto } from './dto/get-sales.dto.js';
+import { QuoteStatus } from '@prisma/client';
 import { GetStockLevelsDto } from './dto/get-stock-levels.dto.js';
 import { GetStockMovementsDto } from './dto/get-stock-movements.dto.js';
 import { CreateStockLocationDto } from './dto/create-stock-location.dto.js';
@@ -453,6 +459,127 @@ findStockMovements(
 ) {
   return this.businessService.findStockMovements(businessId, dto);
 }
+
+  // QUOTATIONS
+
+  @Post(':businessId/quotes')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('quotes.create')
+  createQuote(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateQuoteDto,
+  ) {
+    return this.businessService.createQuote(businessId, dto);
+  }
+
+  @Get(':businessId/quotes')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('quotes.read')
+  findQuotes(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetQuotesDto,
+  ) {
+    return this.businessService.findQuotes(businessId, dto);
+  }
+
+  @Get(':businessId/quotes/:quoteId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('quotes.read')
+  findQuote(
+    @Param('businessId') businessId: string,
+    @Param('quoteId') quoteId: string,
+  ) {
+    return this.businessService.findQuote(businessId, quoteId);
+  }
+
+  @Patch(':businessId/quotes/:quoteId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('quotes.update')
+  updateQuote(
+    @Param('businessId') businessId: string,
+    @Param('quoteId') quoteId: string,
+    @Body() dto: UpdateQuoteDto,
+  ) {
+    return this.businessService.updateQuote(businessId, quoteId, dto);
+  }
+
+  @Patch(':businessId/quotes/:quoteId/status')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('quotes.update')
+  updateQuoteStatus(
+    @Param('businessId') businessId: string,
+    @Param('quoteId') quoteId: string,
+    @Body('status') status: QuoteStatus,
+  ) {
+    return this.businessService.updateQuoteStatus(
+      businessId,
+      quoteId,
+      status,
+    );
+  }
+
+  // SALES
+
+  @Post(':businessId/sales')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('sales.create')
+  createSale(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateSaleDto,
+  ) {
+    return this.businessService.createSale(businessId, dto);
+  }
+
+  @Get(':businessId/sales')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('sales.read')
+  findSales(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetSalesDto,
+  ) {
+    return this.businessService.findSales(businessId, dto);
+  }
+
+  @Get(':businessId/sales/:saleId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('sales.read')
+  findSale(
+    @Param('businessId') businessId: string,
+    @Param('saleId') saleId: string,
+  ) {
+    return this.businessService.findSale(businessId, saleId);
+  }
+
+  @Patch(':businessId/sales/:saleId')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('sales.update')
+  updateSale(
+    @Param('businessId') businessId: string,
+    @Param('saleId') saleId: string,
+    @Body() dto: UpdateSaleDto,
+  ) {
+    return this.businessService.updateSale(businessId, saleId, dto);
+  }
+
+  @Post(':businessId/sales/:saleId/complete')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('sales.update')
+  completeSale(
+    @Param('businessId') businessId: string,
+    @Param('saleId') saleId: string,
+  ) {
+    return this.businessService.completeSale(businessId, saleId);
+  }
+
+  @Post(':businessId/sales/:saleId/cancel')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('sales.cancel')
+  cancelSale(
+    @Param('businessId') businessId: string,
+    @Param('saleId') saleId: string,
+  ) {
+    return this.businessService.cancelSale(businessId, saleId);
+  }
 
   @Get(':businessId')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)

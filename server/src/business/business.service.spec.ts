@@ -188,10 +188,32 @@ describe('BusinessService', () => {
     productStock: {
       count: vi.fn(),
       findMany: vi.fn(),
+      updateMany: vi.fn(),
     },
     stockMovement: {
       count: vi.fn(),
       findMany: vi.fn(),
+      create: vi.fn(),
+    },
+      quote: {
+      create: vi.fn(),
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
+    },
+    quoteItem: {
+      createMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    sale: {
+      create: vi.fn(),
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
+    },
+    saleItem: {
+      createMany: vi.fn(),
+      deleteMany: vi.fn(),
     },
   };
 
