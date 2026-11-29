@@ -3269,6 +3269,24 @@ async deleteCustomer(
       })
     : null;
 
+  const [quoteCount, saleCount, invoiceCount] = await Promise.all([
+    this.prisma.quote.count({
+      where: { businessId, customerId },
+    }),
+    this.prisma.sale.count({
+      where: { businessId, customerId },
+    }),
+    this.prisma.invoice.count({
+      where: { businessId, customerId },
+    }),
+  ]);
+
+  if (quoteCount > 0 || saleCount > 0 || invoiceCount > 0) {
+    throw new ConflictException(
+      'This customer cannot be deleted because they are linked to existing quotations, sales, or invoices.',
+    );
+  }
+
   const result = await this.prisma.customer.deleteMany({
     where: {
       id: customerId,

@@ -200,6 +200,7 @@ describe('BusinessService', () => {
       create: vi.fn(),
     },
       quote: {
+      count: vi.fn(),
       create: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -210,6 +211,7 @@ describe('BusinessService', () => {
       deleteMany: vi.fn(),
     },
     sale: {
+      count: vi.fn(),
       create: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -1132,7 +1134,13 @@ describe('updateCustomer', () => {
 });
 
 describe('deleteCustomer', () => {
-  it('should delete a customer belonging to the specified business', async () => {
+  beforeEach(() => {
+    mockPrisma.quote.count.mockResolvedValue(0);
+    mockPrisma.sale.count.mockResolvedValue(0);
+    mockPrisma.invoice.count.mockResolvedValue(0);
+  });
+
+  it('should delete a customer with no transaction history', async () => {
     mockPrisma.customer.deleteMany.mockResolvedValue({
       count: 1,
     });
@@ -1141,6 +1149,27 @@ describe('deleteCustomer', () => {
       'business-123',
       'customer-123',
     );
+
+    expect(mockPrisma.quote.count).toHaveBeenCalledWith({
+      where: {
+        businessId: 'business-123',
+        customerId: 'customer-123',
+      },
+    });
+
+    expect(mockPrisma.sale.count).toHaveBeenCalledWith({
+      where: {
+        businessId: 'business-123',
+        customerId: 'customer-123',
+      },
+    });
+
+    expect(mockPrisma.invoice.count).toHaveBeenCalledWith({
+      where: {
+        businessId: 'business-123',
+        customerId: 'customer-123',
+      },
+    });
 
     expect(mockPrisma.customer.deleteMany).toHaveBeenCalledWith({
       where: {
@@ -1152,6 +1181,36 @@ describe('deleteCustomer', () => {
     expect(result).toEqual({
       message: 'Customer deleted successfully.',
     });
+  });
+
+  it('should prevent deletion when the customer has quotations', async () => {
+    mockPrisma.quote.count.mockResolvedValue(1);
+
+    await expect(
+      service.deleteCustomer('business-123', 'customer-123'),
+    ).rejects.toThrow(ConflictException);
+
+    expect(mockPrisma.customer.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('should prevent deletion when the customer has sales', async () => {
+    mockPrisma.sale.count.mockResolvedValue(1);
+
+    await expect(
+      service.deleteCustomer('business-123', 'customer-123'),
+    ).rejects.toThrow(ConflictException);
+
+    expect(mockPrisma.customer.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('should prevent deletion when the customer has invoices', async () => {
+    mockPrisma.invoice.count.mockResolvedValue(1);
+
+    await expect(
+      service.deleteCustomer('business-123', 'customer-123'),
+    ).rejects.toThrow(ConflictException);
+
+    expect(mockPrisma.customer.deleteMany).not.toHaveBeenCalled();
   });
 
   it('should reject a customer not found in the specified business', async () => {
