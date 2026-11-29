@@ -357,6 +357,7 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
           ) : activePage === 'Inventory' ? (
             <InventoryPage
               businessId={business.id}
+              currency={currency}
               onRestock={(productId, quantity) => {
                 setRestockRequest({ productId, quantity })
                 setActivePage('Purchases')

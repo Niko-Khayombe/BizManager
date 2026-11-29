@@ -4012,7 +4012,6 @@ async findStockLevels(
     where: {
       businessId,
       ...(dto.productId ? { productId: dto.productId } : {}),
-      ...(dto.locationId ? { locationId: dto.locationId } : {}),
     },
     include: {
       product: true,
@@ -4024,14 +4023,41 @@ async findStockLevels(
     ],
   });
 
-  const results = stocks.map((stock) => ({
-    ...stock,
-    isLowStock: stock.quantity.lte(stock.product.minimumStock),
-  }));
+  // Calculate each product's total stock across every location.
+  const totalQuantities = new Map<string, Prisma.Decimal>();
+
+  for (const stock of stocks) {
+    const productId = stock.productId ?? stock.product.id;
+    const currentTotal =
+      totalQuantities.get(productId) ?? new Prisma.Decimal(0);
+
+    totalQuantities.set(
+      productId,
+      currentTotal.add(stock.quantity),
+    );
+  }
+
+  // Determine low-stock status using combined stock, then apply
+  // the location filter to the rows shown to the user.
+  const results = stocks
+    .filter((stock) =>
+      !dto.locationId || stock.locationId === dto.locationId,
+    )
+    .map((stock) => {
+      const productId = stock.productId ?? stock.product.id;
+      const totalQuantity =
+        totalQuantities.get(productId) ?? new Prisma.Decimal(0);
+
+      return {
+        ...stock,
+        totalQuantity,
+        isLowStock: totalQuantity.lte(stock.product.minimumStock),
+      };
+    });
 
   const filteredStocks = dto.lowStockOnly === 'true'
-  ? results.filter((stock) => stock.isLowStock)
-  : results;
+    ? results.filter((stock) => stock.isLowStock)
+    : results;
 
   return {
     total: filteredStocks.length,

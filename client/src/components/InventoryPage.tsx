@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  Boxes, MapPin, ArrowDownToLine, ArrowUpFromLine,
+  Boxes, MapPin, ArrowDownToLine, ArrowUpFromLine, Banknote,
   ArrowLeftRight, SlidersHorizontal, History, AlertTriangle,
   Plus, Pencil, Trash2, RefreshCw,
 } from 'lucide-react'
@@ -11,6 +11,7 @@ interface Product {
   id: string
   name: string
   sku: string
+  costPrice: number | string
   minimumStock: number | string
 }
 
@@ -24,6 +25,7 @@ interface Location {
 interface Stock {
   id: string
   quantity: number | string
+  totalQuantity: number | string
   isLowStock: boolean
   product: Product
   location: Location
@@ -68,19 +70,30 @@ function quantity(value: number | string) {
   })
 }
 
+function money(value: number, currency: string) {
+  return new Intl.NumberFormat('en-KE', {
+    style: 'currency',
+    currency: currency || 'KES',
+    maximumFractionDigits: 2,
+  }).format(value)
+}
+
 const emptyLocation = { name: '', description: '' }
 
 export default function InventoryPage({
   businessId,
+  currency,
   onRestock,
 }: {
   businessId: string
+  currency: string
   onRestock: (productId: string, quantity: number) => void
 }) {
   const [tab, setTab] = useState<Tab>('levels')
   const [products, setProducts] = useState<Product[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [stocks, setStocks] = useState<Stock[]>([])
+  const [allStockLevels, setAllStockLevels] = useState<Stock[]>([])
   const [lowStock, setLowStock] = useState<Stock[]>([])
   const [movements, setMovements] = useState<Movement[]>([])
   const [loading, setLoading] = useState(true)
@@ -128,6 +141,7 @@ export default function InventoryPage({
       setProducts(productRes.data)
       setLocations(locationRes.data)
       setStocks(stockRes.data.stocks)
+      setAllStockLevels(stockRes.data.stocks)
       setLowStock(
         lowRes.data.products.map((product: Product & {
           totalQuantity: number | string
@@ -348,6 +362,55 @@ export default function InventoryPage({
 
   const activeLocations = locations.filter((location) => location.isActive)
 
+  const totalStockUnits = allStockLevels.reduce(
+    (total, stock) => total + Number(stock.quantity),
+    0,
+  )
+
+  const totalInventoryValue = allStockLevels.reduce(
+    (total, stock) =>
+      total + Number(stock.quantity) * Number(stock.product.costPrice),
+    0,
+  )
+
+  const summaryCards = [
+    {
+      label: 'Inventory value (at cost)',
+      value: money(totalInventoryValue, currency),
+      icon: Banknote,
+      color: 'text-amber-600',
+      background: 'bg-amber-50',
+    },
+    {
+      label: 'Total products',
+      value: quantity(products.length),
+      icon: Boxes,
+      color: 'text-blue-600',
+      background: 'bg-blue-50',
+    },
+    {
+      label: 'Total stock units',
+      value: quantity(totalStockUnits),
+      icon: ArrowDownToLine,
+      color: 'text-indigo-600',
+      background: 'bg-indigo-50',
+    },
+    {
+      label: 'Low-stock products',
+      value: quantity(lowStock.length),
+      icon: AlertTriangle,
+      color: 'text-rose-600',
+      background: 'bg-rose-50',
+    },
+    {
+      label: 'Active locations',
+      value: quantity(activeLocations.length),
+      icon: MapPin,
+      color: 'text-emerald-600',
+      background: 'bg-emerald-50',
+    },
+  ]
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -373,6 +436,22 @@ export default function InventoryPage({
       {success && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
           {success}
+        </div>
+      )}
+
+      {!loading && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          {summaryCards.map(({ label, value, icon: Icon, color, background }) => (
+            <div key={label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-medium text-slate-500">{label}</p>
+                <div className={`rounded-lg p-2 ${background}`}>
+                  <Icon size={20} className={color} />
+                </div>
+              </div>
+              <p className="mt-3 text-2xl font-bold text-slate-900">{value}</p>
+            </div>
+          ))}
         </div>
       )}
 
@@ -417,7 +496,7 @@ export default function InventoryPage({
               <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr><th className="p-4">Product</th><th className="p-4">SKU</th><th className="p-4">Location</th><th className="p-4">Quantity</th><th className="p-4">Minimum</th><th className="p-4">Status</th></tr>
+                    <tr><th className="p-4">Product</th><th className="p-4">SKU</th><th className="p-4">Location</th><th className="p-4">Location Qty</th><th className="p-4">Total Stock</th><th className="p-4">Minimum</th><th className="p-4">Status</th></tr>
                   </thead>
                   <tbody>
                     {stocks.map((stock) => (
@@ -426,6 +505,7 @@ export default function InventoryPage({
                         <td className="p-4 text-slate-500">{stock.product.sku}</td>
                         <td className="p-4 text-slate-600">{stock.location.name}</td>
                         <td className="p-4 font-semibold text-slate-800">{quantity(stock.quantity)}</td>
+                        <td className="p-4 font-semibold text-blue-700">{quantity(stock.totalQuantity)}</td>
                         <td className="p-4 text-slate-500">{quantity(stock.product.minimumStock)}</td>
                         <td className="p-4">
                           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${stock.isLowStock ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
@@ -434,7 +514,7 @@ export default function InventoryPage({
                         </td>
                       </tr>
                     ))}
-                    {!stocks.length && <tr><td colSpan={6} className="p-10 text-center text-slate-500">No stock records found. Receive stock to get started.</td></tr>}
+                    {!stocks.length && <tr><td colSpan={7} className="p-10 text-center text-slate-500">No stock records found. Receive stock to get started.</td></tr>}
                   </tbody>
                 </table>
               </div>

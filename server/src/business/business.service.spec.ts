@@ -2431,6 +2431,89 @@ for (const role of fakeRoles) {
     expect(result.stocks[0].isLowStock).toBe(false);
   });
 
+  it('should use combined stock across locations when determining low-stock status', async () => {
+    mockPrisma.productStock.findMany.mockResolvedValue([
+      {
+        id: 'stock-1',
+        productId: 'product-1',
+        locationId: 'location-1',
+        quantity: new Prisma.Decimal(6),
+        product: {
+          id: 'product-1',
+          minimumStock: new Prisma.Decimal(10),
+        },
+        location: { id: 'location-1' },
+      },
+      {
+        id: 'stock-2',
+        productId: 'product-1',
+        locationId: 'location-2',
+        quantity: new Prisma.Decimal(7),
+        product: {
+          id: 'product-1',
+          minimumStock: new Prisma.Decimal(10),
+        },
+        location: { id: 'location-2' },
+      },
+    ]);
+
+    const result = await service.findStockLevels('business-123', {
+      locationId: 'location-1',
+    });
+
+    expect(mockPrisma.productStock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { businessId: 'business-123' },
+      }),
+    );
+    expect(result.total).toBe(1);
+    expect(result.stocks[0].id).toBe('stock-1');
+    expect(result.stocks[0].quantity.toString()).toBe('6');
+    expect(result.stocks[0].totalQuantity.toString()).toBe('13');
+    expect(result.stocks[0].isLowStock).toBe(false);
+  });
+
+  it('should include all location rows when combined stock is low', async () => {
+    mockPrisma.productStock.findMany.mockResolvedValue([
+      {
+        id: 'stock-1',
+        productId: 'product-1',
+        locationId: 'location-1',
+        quantity: new Prisma.Decimal(3),
+        product: {
+          id: 'product-1',
+          minimumStock: new Prisma.Decimal(10),
+        },
+        location: { id: 'location-1' },
+      },
+      {
+        id: 'stock-2',
+        productId: 'product-1',
+        locationId: 'location-2',
+        quantity: new Prisma.Decimal(4),
+        product: {
+          id: 'product-1',
+          minimumStock: new Prisma.Decimal(10),
+        },
+        location: { id: 'location-2' },
+      },
+    ]);
+
+    const result = await service.findStockLevels('business-123', {
+      lowStockOnly: 'true',
+    });
+
+    expect(result.total).toBe(2);
+    expect(result.stocks.map((stock) => stock.id)).toEqual([
+      'stock-1',
+      'stock-2',
+    ]);
+    expect(
+      result.stocks.map((stock) => stock.totalQuantity.toString()),
+    ).toEqual(['7', '7']);
+    expect(result.stocks.every((stock) => stock.isLowStock)).toBe(true);
+  });
+
   it('should filter stock levels to low-stock items when requested', async () => {
     mockPrisma.productStock.findMany.mockResolvedValue([
       {
