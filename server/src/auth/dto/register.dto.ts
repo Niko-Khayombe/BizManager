@@ -4,6 +4,7 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  Matches,
 } from 'class-validator';
 
 export class RegisterDto {
@@ -20,5 +21,12 @@ export class RegisterDto {
   @IsString()
   @MinLength(8)
   @MaxLength(72)
+  @Matches(
+    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,72}$/,
+    {
+      message:
+        'Password must contain uppercase and lowercase letters, a number, and a special character.',
+    },
+  )
   password: string;
 }

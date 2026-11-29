@@ -105,7 +105,15 @@ describe('BusinessService - Purchases', () => {
 
       const createCall = tx.purchaseOrder.create.mock.calls[0][0];
 
-      expect(createCall.data.businessId).toBe('business-1');
+      expect(createCall.data.business.connect.id).toBe('business-1');
+      expect(createCall.data.supplier.connect.businessId_id).toEqual({
+        businessId: 'business-1',
+        id: 'supplier-1',
+      });
+      expect(createCall.data.items.create[0].product.connect.businessId_id).toEqual({
+        businessId: 'business-1',
+        id: 'product-1',
+      });
       expect(createCall.data.subtotal.toString()).toBe('200');
       expect(createCall.data.total.toString()).toBe('200');
       expect(createCall.data.items.create).toHaveLength(1);

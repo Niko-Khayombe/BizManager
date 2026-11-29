@@ -220,6 +220,7 @@ describe('BusinessService', () => {
       deleteMany: vi.fn(),
     },
     invoice: {
+      aggregate: vi.fn(),
       create: vi.fn(),
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -2725,9 +2726,25 @@ describe('getDashboard', () => {
         _count: { id: 3 },
       });
 
+      for (let i = 0; i < 6; i++) {
+      mockPrisma.sale.aggregate.mockResolvedValueOnce({
+        _sum: { total: new Prisma.Decimal((i + 1) * 1000) },
+        _count: { id: i + 1 },
+      });
+    }
+
     mockPrisma.sale.findMany.mockResolvedValue([
       { id: 'sale-1', total: new Prisma.Decimal(500) },
     ]);
+
+    mockPrisma.invoice.aggregate.mockResolvedValue({
+      _sum: { total: new Prisma.Decimal(1000) },
+      _count: { id: 1 },
+    });
+
+    mockPrisma.payment.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal(200) },
+    });
 
     mockPrisma.invoice.findMany.mockResolvedValue([
       {

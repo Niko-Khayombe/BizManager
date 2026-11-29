@@ -1111,14 +1111,20 @@ async createPurchaseOrder(
       subtotal = subtotal.plus(total);
 
       return {
-        businessId,
-        productId: item.productId,
-        description: item.description?.trim() || product.name,
-        quantity,
-        receivedQuantity: new Prisma.Decimal(0),
-        unitCost,
-        total,
-      };
+          description: item.description?.trim() || product.name,
+          quantity,
+          receivedQuantity: new Prisma.Decimal(0),
+          unitCost,
+          total,
+          product: {
+            connect: {
+              businessId_id: {
+                businessId,
+                id: item.productId,
+              },
+    },
+  },
+};
     });
 
     const tax = new Prisma.Decimal(dto.tax ?? 0);
@@ -1136,34 +1142,45 @@ async createPurchaseOrder(
       `PO-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`;
 
     const purchaseOrder = await tx.purchaseOrder.create({
-      data: {
-        businessId,
-        supplierId: dto.supplierId,
-        orderNumber,
-        orderDate: dto.orderDate
-          ? new Date(dto.orderDate)
-          : new Date(),
-        expectedDate: dto.expectedDate
-          ? new Date(dto.expectedDate)
-          : null,
-        subtotal,
-        tax,
-        discount,
-        total,
-        notes: dto.notes?.trim() || null,
-        items: {
-          create: items,
+  data: {
+    orderNumber,
+    orderDate: dto.orderDate
+      ? new Date(dto.orderDate)
+      : new Date(),
+    expectedDate: dto.expectedDate
+      ? new Date(dto.expectedDate)
+      : null,
+    subtotal,
+    tax,
+    discount,
+    total,
+    notes: dto.notes?.trim() || null,
+    business: {
+      connect: {
+        id: businessId,
+      },
+    },
+    supplier: {
+      connect: {
+        businessId_id: {
+          businessId,
+          id: dto.supplierId,
         },
       },
+    },
+    items: {
+      create: items,
+    },
+  },
+  include: {
+    supplier: true,
+    items: {
       include: {
-        supplier: true,
-        items: {
-          include: {
-            product: true,
-          },
-        },
+        product: true,
       },
-    });
+    },
+  },
+});
 
     return {
       message: 'Purchase order created successfully.',
@@ -1965,15 +1982,39 @@ async deleteExpense(
 
 async getDashboard(businessId: string) {
   const now = new Date();
+
   const startOfMonth = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
   );
 
+  const monthPeriods = Array.from({ length: 6 }, (_, index) => {
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5 + index, 1),
+    );
+
+    const nextMonth = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 4 + index, 1),
+    );
+
+    return {
+      start: monthStart,
+      end: nextMonth,
+      label: new Intl.DateTimeFormat('en', {
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(monthStart),
+    };
+  });
+
   const [
     totalSales,
     monthlySales,
+    monthlyRevenueHistory,
     recentSales,
     outstandingInvoices,
+    outstandingInvoiceTotals,
+    outstandingPaymentTotals,
     lowStock,
     recentStockMovements,
   ] = await Promise.all([
@@ -1995,6 +2036,23 @@ async getDashboard(businessId: string) {
       _sum: { total: true },
       _count: { id: true },
     }),
+
+    Promise.all(
+      monthPeriods.map((period) =>
+        this.prisma.sale.aggregate({
+          where: {
+            businessId,
+            status: SaleStatus.COMPLETED,
+            completedAt: {
+              gte: period.start,
+              lt: period.end,
+            },
+          },
+          _sum: { total: true },
+          _count: { id: true },
+        }),
+      ),
+    ),
 
     this.prisma.sale.findMany({
       where: {
@@ -2027,6 +2085,40 @@ async getDashboard(businessId: string) {
       take: 5,
     }),
 
+    this.prisma.invoice.aggregate({
+      where: {
+        businessId,
+        status: {
+          in: [
+            InvoiceStatus.ISSUED,
+            InvoiceStatus.PARTIALLY_PAID,
+            InvoiceStatus.OVERDUE,
+          ],
+        },
+      },
+      _sum: { total: true },
+      _count: { id: true },
+    }),
+
+    this.prisma.payment.aggregate({
+      where: {
+        businessId,
+        invoice: {
+          is: {
+            businessId,
+            status: {
+              in: [
+                InvoiceStatus.ISSUED,
+                InvoiceStatus.PARTIALLY_PAID,
+                InvoiceStatus.OVERDUE,
+              ],
+            },
+          },
+        },
+      },
+      _sum: { amount: true },
+    }),
+
     this.findLowStockProducts(businessId),
 
     this.prisma.stockMovement.findMany({
@@ -2036,6 +2128,12 @@ async getDashboard(businessId: string) {
       take: 5,
     }),
   ]);
+
+  const revenueHistory = monthlyRevenueHistory.map((item, index) => ({
+    month: monthPeriods[index].label,
+    revenue: item._sum.total ?? new Prisma.Decimal(0),
+    salesCount: item._count.id,
+  }));
 
   const outstandingItems = outstandingInvoices.map((invoice) => {
     const paidAmount = invoice.payments.reduce(
@@ -2057,9 +2155,10 @@ async getDashboard(businessId: string) {
     };
   });
 
-  const outstandingTotal = outstandingItems.reduce(
-    (sum, invoice) => sum.add(invoice.outstandingBalance),
-    new Prisma.Decimal(0),
+  const outstandingTotal = new Prisma.Decimal(
+    outstandingInvoiceTotals._sum.total ?? 0,
+  ).sub(
+    outstandingPaymentTotals._sum.amount ?? 0,
   );
 
   return {
@@ -2069,16 +2168,16 @@ async getDashboard(businessId: string) {
       monthlyRevenue: monthlySales._sum.total ?? new Prisma.Decimal(0),
       monthlySalesCount: monthlySales._count.id,
       outstandingInvoiceTotal: outstandingTotal,
-      outstandingInvoiceCount: outstandingItems.length,
+      outstandingInvoiceCount: outstandingInvoiceTotals._count.id,
       lowStockCount: lowStock.total,
     },
     recentSales,
+    monthlyRevenueHistory: revenueHistory,
     outstandingInvoices: outstandingItems,
     lowStockProducts: lowStock.products.slice(0, 5),
     recentStockMovements,
   };
 }
-
 
 async getFinancialSummary(
   businessId: string,
@@ -3280,7 +3379,7 @@ async findStockMovements(
   const page = dto.page ?? 1;
   const limit = dto.limit ?? 20;
 
-  const where: Prisma.StockMovementWhereInput = {
+    const where: Prisma.StockMovementWhereInput = {
     businessId,
     ...(dto.productId ? { productId: dto.productId } : {}),
     ...(dto.type ? { type: dto.type as StockMovementType } : {}),
@@ -3290,6 +3389,24 @@ async findStockMovements(
             { fromLocationId: dto.locationId },
             { toLocationId: dto.locationId },
           ],
+        }
+      : {}),
+    ...(dto.fromDate || dto.toDate
+      ? {
+          createdAt: {
+            ...(dto.fromDate
+              ? { gte: new Date(dto.fromDate) }
+              : {}),
+            ...(dto.toDate
+              ? {
+                  lt: new Date(
+                    new Date(dto.toDate).setDate(
+                      new Date(dto.toDate).getDate() + 1,
+                    ),
+                  ),
+                }
+              : {}),
+          },
         }
       : {}),
   };
