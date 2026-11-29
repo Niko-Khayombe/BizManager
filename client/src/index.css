@@ -1,0 +1,140 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(html.dark, html.dark *));
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #172033;
+  background: #f8fafc;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+/* BizManager dark theme */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0f172a;
+  color: #e2e8f0;
+}
+
+/* Main surfaces */
+html.dark .bg-slate-50 {
+  background-color: #0f172a !important;
+}
+
+html.dark .bg-slate-100 {
+  background-color: #1e293b !important;
+}
+
+html.dark .bg-white {
+  background-color: #172033 !important;
+}
+
+html.dark [class~="bg-white/90"] {
+  background-color: rgb(15 23 42 / 0.94) !important;
+}
+
+/* Cards and borders */
+html.dark .border-slate-100,
+html.dark .border-slate-200 {
+  border-color: #334155 !important;
+}
+
+/* Text */
+html.dark .text-slate-900 {
+  color: #f8fafc !important;
+}
+
+html.dark .text-slate-800,
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+/* Coloured backgrounds */
+html.dark .bg-blue-50 {
+  background-color: #172554 !important;
+}
+
+html.dark .bg-violet-50 {
+  background-color: #2e1065 !important;
+}
+
+html.dark .bg-emerald-50 {
+  background-color: #064e3b !important;
+}
+
+html.dark .bg-amber-50 {
+  background-color: #78350f !important;
+}
+
+html.dark .bg-rose-50 {
+  background-color: #4c0519 !important;
+}
+
+html.dark .bg-indigo-100 {
+  background-color: #312e81 !important;
+}
+
+/* Form controls */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #1e293b;
+  color: #f1f5f9;
+  border-color: #475569;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #94a3b8;
+}
+
+html.dark input:focus,
+html.dark select:focus,
+html.dark textarea:focus {
+  border-color: #3b82f6;
+}
+
+/* Tables and chart labels */
+html.dark table {
+  color: #e2e8f0;
+}
+
+html.dark .recharts-cartesian-axis-tick-value {
+  fill: #94a3b8;
+}
+
+/* Theme toggle */
+.dark-theme-button {
+  transition: background-color 200ms ease, color 200ms ease, transform 200ms ease;
+}
+
+html.dark .dark-theme-button {
+  background-color: #1e293b;
+  color: #facc15;
+  border-color: #475569;
+}
+
+html.dark .dark-theme-button:hover {
+  background-color: #334155;
+}
