@@ -13,6 +13,8 @@ import { UpdateSupplierDto } from './dto/update-supplier.dto.js';
 import { CreateInvoiceDto } from './dto/create-invoice.dto.js';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto.js';
 import { GetInvoicesDto } from './dto/get-invoices.dto.js';
+import { GetPaymentsDto } from './dto/get-payments.dto.js';
+import { GetAuditLogsDto } from './dto/get-audit-logs.dto.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
 import { CreateQuoteDto } from './dto/create-quote.dto.js';
 import { UpdateQuoteDto } from './dto/update-quote.dto.js';
@@ -77,7 +79,7 @@ export class BusinessController {
     @Body() dto: CreateBusinessDto,
   ) {
     return this.businessService.create(
-      request.user.userId,
+      request!.user!.userId,
       dto,
     );
   }
@@ -85,7 +87,7 @@ export class BusinessController {
   @Get()
   findMyBusinesses(@Req() request: AuthenticatedRequest) {
     return this.businessService.findMyBusinesses(
-      request.user.userId,
+      request!.user!.userId,
     );
   }
 
@@ -95,11 +97,13 @@ export class BusinessController {
   addMember(
     @Param('businessId') businessId: string,
     @Body() dto: AddBusinessMemberDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.addMember(
-      businessId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.addMember(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.addMember(businessId, dto);
   }
 
   @Patch(':businessId/members/:membershipId/role')
@@ -109,12 +113,13 @@ export class BusinessController {
     @Param('businessId') businessId: string,
     @Param('membershipId') membershipId: string,
     @Body() dto: UpdateBusinessMemberRoleDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.updateMemberRole(
-      businessId,
-      membershipId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.updateMemberRole(
+          businessId, membershipId, dto, request!.user!.userId,
+        )
+      : this.businessService.updateMemberRole(businessId, membershipId, dto);
   }
 
   @Get(':businessId/members')
@@ -139,10 +144,17 @@ export class BusinessController {
 @UseGuards(BusinessMembershipGuard, PermissionsGuard)
 @RequirePermissions('products.create')
 createProduct(
-@Param('businessId') businessId: string,
-@Body() dto: CreateProductDto,
+  @Param('businessId') businessId: string,
+  @Body() dto: CreateProductDto,
+  @Req() request?: AuthenticatedRequest,
 ) {
-  return this.businessService.createProduct(businessId, dto);
+  return request?.user?.userId
+    ? this.businessService.createProduct(
+        businessId,
+        dto,
+        request!.user!.userId,
+      )
+    : this.businessService.createProduct(businessId, dto);
 }
 
 @Get(':businessId/products')
@@ -174,12 +186,20 @@ updateProduct(
   @Param('businessId') businessId: string,
   @Param('productId') productId: string,
   @Body() dto: UpdateProductDto,
+  @Req() request?: AuthenticatedRequest,
 ) {
-  return this.businessService.updateProduct(
-    businessId,
-    productId,
-    dto,
-  );
+  return request?.user?.userId
+    ? this.businessService.updateProduct(
+        businessId,
+        productId,
+        dto,
+        request!.user!.userId,
+      )
+    : this.businessService.updateProduct(
+        businessId,
+        productId,
+        dto,
+      );
 }
 
 @Delete(':businessId/products/:productId')
@@ -261,11 +281,16 @@ deleteCategory(
   createCustomer(
     @Param('businessId') businessId: string,
     @Body() dto: CreateCustomerDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createCustomer(
-      businessId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.createCustomer(
+          businessId, dto,
+          request!.user!.userId,
+        )
+      : this.businessService.createCustomer(
+          businessId, dto,
+        );
   }
 
     @Post(':businessId/suppliers')
@@ -274,8 +299,16 @@ deleteCategory(
   createSupplier(
     @Param('businessId') businessId: string,
     @Body() dto: CreateSupplierDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createSupplier(businessId, dto);
+    return request?.user?.userId
+      ? this.businessService.createSupplier(
+          businessId, dto,
+          request!.user!.userId,
+        )
+      : this.businessService.createSupplier(
+          businessId, dto,
+        );
   }
 
   @Get(':businessId/suppliers')
@@ -304,12 +337,16 @@ deleteCategory(
     @Param('businessId') businessId: string,
     @Param('supplierId') supplierId: string,
     @Body() dto: UpdateSupplierDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.updateSupplier(
-      businessId,
-      supplierId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.updateSupplier(
+          businessId, supplierId, dto,
+          request!.user!.userId,
+        )
+      : this.businessService.updateSupplier(
+          businessId, supplierId, dto,
+        );
   }
 
   @Delete(':businessId/suppliers/:supplierId')
@@ -318,11 +355,16 @@ deleteCategory(
   deleteSupplier(
     @Param('businessId') businessId: string,
     @Param('supplierId') supplierId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.deleteSupplier(
-      businessId,
-      supplierId,
-    );
+    return request?.user?.userId
+      ? this.businessService.deleteSupplier(
+          businessId, supplierId,
+          request!.user!.userId,
+        )
+      : this.businessService.deleteSupplier(
+          businessId, supplierId,
+        );
   }
 
     // Expense categories
@@ -333,8 +375,12 @@ deleteCategory(
   createExpenseCategory(
     @Param('businessId') businessId: string,
     @Body() dto: CreateExpenseCategoryDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createExpenseCategory(businessId, dto);
+    const userId = request?.user?.userId;
+    return userId
+      ? this.businessService.createExpenseCategory(businessId, dto, userId)
+      : this.businessService.createExpenseCategory(businessId, dto);
   }
 
   @Get(':businessId/expense-categories')
@@ -363,12 +409,12 @@ deleteCategory(
     @Param('businessId') businessId: string,
     @Param('categoryId') categoryId: string,
     @Body() dto: UpdateExpenseCategoryDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.updateExpenseCategory(
-      businessId,
-      categoryId,
-      dto,
-    );
+    const userId = request?.user?.userId;
+    return userId
+      ? this.businessService.updateExpenseCategory(businessId, categoryId, dto, userId)
+      : this.businessService.updateExpenseCategory(businessId, categoryId, dto);
   }
 
   @Delete(':businessId/expense-categories/:categoryId')
@@ -377,8 +423,12 @@ deleteCategory(
   deleteExpenseCategory(
     @Param('businessId') businessId: string,
     @Param('categoryId') categoryId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.deleteExpenseCategory(businessId, categoryId);
+    const userId = request?.user?.userId;
+    return userId
+      ? this.businessService.deleteExpenseCategory(businessId, categoryId, userId)
+      : this.businessService.deleteExpenseCategory(businessId, categoryId);
   }
 
   // Expenses
@@ -389,8 +439,12 @@ deleteCategory(
   createExpense(
     @Param('businessId') businessId: string,
     @Body() dto: CreateExpenseDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createExpense(businessId, dto);
+    const userId = request?.user?.userId;
+    return userId
+      ? this.businessService.createExpense(businessId, dto, userId)
+      : this.businessService.createExpense(businessId, dto);
   }
 
   @Get(':businessId/expenses')
@@ -459,8 +513,12 @@ deleteCategory(
     @Param('businessId') businessId: string,
     @Param('expenseId') expenseId: string,
     @Body() dto: UpdateExpenseDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.updateExpense(businessId, expenseId, dto);
+    const userId = request?.user?.userId;
+    return userId
+      ? this.businessService.updateExpense(businessId, expenseId, dto, userId)
+      : this.businessService.updateExpense(businessId, expenseId, dto);
   }
 
   @Delete(':businessId/expenses/:expenseId')
@@ -469,8 +527,12 @@ deleteCategory(
   deleteExpense(
     @Param('businessId') businessId: string,
     @Param('expenseId') expenseId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.deleteExpense(businessId, expenseId);
+    const userId = request?.user?.userId;
+    return userId
+      ? this.businessService.deleteExpense(businessId, expenseId, userId)
+      : this.businessService.deleteExpense(businessId, expenseId);
   }
 
   @Get(':businessId/customers')
@@ -502,12 +564,16 @@ deleteCategory(
     @Param('businessId') businessId: string,
     @Param('customerId') customerId: string,
     @Body() dto: UpdateCustomerDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.updateCustomer(
-      businessId,
-      customerId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.updateCustomer(
+          businessId, customerId, dto,
+          request!.user!.userId,
+        )
+      : this.businessService.updateCustomer(
+          businessId, customerId, dto,
+        );
   }
 
     @Delete(':businessId/customers/:customerId')
@@ -516,11 +582,16 @@ deleteCategory(
   deleteCustomer(
     @Param('businessId') businessId: string,
     @Param('customerId') customerId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.deleteCustomer(
-      businessId,
-      customerId,
-    );
+    return request?.user?.userId
+      ? this.businessService.deleteCustomer(
+          businessId, customerId,
+          request!.user!.userId,
+        )
+      : this.businessService.deleteCustomer(
+          businessId, customerId,
+        );
   }
 
   @Post(':businessId/roles')
@@ -529,11 +600,13 @@ deleteCategory(
   createRole(
     @Param('businessId') businessId: string,
     @Body() dto: CreateBusinessRoleDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createRole(
-      businessId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.createRole(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.createRole(businessId, dto);
   }
 
   @Delete(':businessId/members/:membershipId')
@@ -542,11 +615,13 @@ deleteCategory(
   removeMember(
     @Param('businessId') businessId: string,
     @Param('membershipId') membershipId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.removeMember(
-      businessId,
-      membershipId,
-    );
+    return request?.user?.userId
+      ? this.businessService.removeMember(
+          businessId, membershipId, request!.user!.userId,
+        )
+      : this.businessService.removeMember(businessId, membershipId);
   }
   
     @Post(':businessId/stock-locations')
@@ -555,11 +630,13 @@ deleteCategory(
   createStockLocation(
     @Param('businessId') businessId: string,
     @Body() dto: CreateStockLocationDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createStockLocation(
-      businessId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.createStockLocation(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.createStockLocation(businessId, dto);
   }
 
   @Get(':businessId/stock-locations')
@@ -591,12 +668,15 @@ deleteCategory(
     @Param('businessId') businessId: string,
     @Param('locationId') locationId: string,
     @Body() dto: UpdateStockLocationDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.updateStockLocation(
-      businessId,
-      locationId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.updateStockLocation(
+          businessId, locationId, dto, request!.user!.userId,
+        )
+      : this.businessService.updateStockLocation(
+          businessId, locationId, dto,
+        );
   }
 
   @Delete(':businessId/stock-locations/:locationId')
@@ -605,83 +685,103 @@ deleteCategory(
   deleteStockLocation(
     @Param('businessId') businessId: string,
     @Param('locationId') locationId: string,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.deleteStockLocation(
-      businessId,
-      locationId,
-    );
+    return request?.user?.userId
+      ? this.businessService.deleteStockLocation(
+          businessId, locationId, request!.user!.userId,
+        )
+      : this.businessService.deleteStockLocation(businessId, locationId);
   }
 
   @Post(':businessId/stock/receipts')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
   @RequirePermissions('inventory.stock.adjust')
   receiveStock(
-  @Param('businessId') businessId: string,
-  @Body() dto: CreateStockReceiptDto,
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateStockReceiptDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.receiveStock(businessId, dto);
+    return request?.user?.userId
+      ? this.businessService.receiveStock(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.receiveStock(businessId, dto);
   }
 
   @Post(':businessId/stock/issues')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
   @RequirePermissions('inventory.stock.adjust')
   issueStock(
-  @Param('businessId') businessId: string,
-  @Body() dto: CreateStockIssueDto,
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateStockIssueDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.issueStock(businessId, dto);
+    return request?.user?.userId
+      ? this.businessService.issueStock(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.issueStock(businessId, dto);
   }
 
   @Post(':businessId/stock/adjustments')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
   @RequirePermissions('inventory.stock.adjust')
   adjustStock(
-  @Param('businessId') businessId: string,
-  @Body() dto: CreateStockAdjustmentDto,
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateStockAdjustmentDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.adjustStock(businessId, dto);
+    return request?.user?.userId
+      ? this.businessService.adjustStock(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.adjustStock(businessId, dto);
   }
 
   @Post(':businessId/stock/transfers')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
   @RequirePermissions('inventory.stock.transfer')
   transferStock(
-  @Param('businessId') businessId: string,
-  @Body() dto: CreateStockTransferDto,
-) {
-  return this.businessService.transferStock(businessId, dto);
-}
+    @Param('businessId') businessId: string,
+    @Body() dto: CreateStockTransferDto,
+    @Req() request?: AuthenticatedRequest,
+  ) {
+    return request?.user?.userId
+      ? this.businessService.transferStock(
+          businessId, dto, request!.user!.userId,
+        )
+      : this.businessService.transferStock(businessId, dto);
+  }
 
   @Get(':businessId/stock-levels')
-@UseGuards(BusinessMembershipGuard, PermissionsGuard)
-@RequirePermissions('inventory.stock.read')
-findStockLevels(
-  @Param('businessId') businessId: string,
-  @Query() dto: GetStockLevelsDto,
-) {
-  return this.businessService.findStockLevels(businessId, dto);
-}
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('inventory.stock.read')
+  findStockLevels(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetStockLevelsDto,
+  ) {
+    return this.businessService.findStockLevels(businessId, dto);
+  }
 
-@Get(':businessId/low-stock')
-@UseGuards(BusinessMembershipGuard, PermissionsGuard)
-@RequirePermissions('inventory.stock.read')
-findLowStockProducts(
-  @Param('businessId') businessId: string,
-) {
-  return this.businessService.findLowStockProducts(businessId);
-}
+  @Get(':businessId/low-stock')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('inventory.stock.read')
+  findLowStockProducts(
+    @Param('businessId') businessId: string,
+  ) {
+    return this.businessService.findLowStockProducts(businessId);
+  }
 
-@Get(':businessId/stock-movements')
-@UseGuards(BusinessMembershipGuard, PermissionsGuard)
-@RequirePermissions('inventory.movements.read')
-findStockMovements(
-  @Param('businessId') businessId: string,
-  @Query() dto: GetStockMovementsDto,
-) {
-  return this.businessService.findStockMovements(businessId, dto);
-}
-
-  // QUOTATIONS
+  @Get(':businessId/stock-movements')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('inventory.movements.read')
+  findStockMovements(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetStockMovementsDto,
+  ) {
+    return this.businessService.findStockMovements(businessId, dto);
+  }
 
   @Post(':businessId/quotes')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
@@ -747,8 +847,11 @@ findStockMovements(
   createSale(
     @Param('businessId') businessId: string,
     @Body() dto: CreateSaleDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createSale(businessId, dto);
+    return request?.user?.userId
+      ? this.businessService.createSale(businessId, dto, request.user.userId)
+      : this.businessService.createSale(businessId, dto);
   }
 
   @Get(':businessId/sales')
@@ -804,14 +907,27 @@ findStockMovements(
 
     // INVOICES AND PAYMENTS
 
+  @Get(':businessId/payments')
+  @UseGuards(BusinessMembershipGuard, PermissionsGuard)
+  @RequirePermissions('payments.read')
+  findPayments(
+    @Param('businessId') businessId: string,
+    @Query() dto: GetPaymentsDto,
+  ) {
+    return this.businessService.findPayments(businessId, dto);
+  }
+
   @Post(':businessId/invoices')
   @UseGuards(BusinessMembershipGuard, PermissionsGuard)
   @RequirePermissions('invoices.create')
   createInvoice(
     @Param('businessId') businessId: string,
     @Body() dto: CreateInvoiceDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createInvoice(businessId, dto);
+    return request?.user?.userId
+      ? this.businessService.createInvoice(businessId, dto, request.user.userId)
+      : this.businessService.createInvoice(businessId, dto);
   }
 
   @Get(':businessId/invoices')
@@ -876,12 +992,16 @@ findStockMovements(
     @Param('businessId') businessId: string,
     @Param('invoiceId') invoiceId: string,
     @Body() dto: CreatePaymentDto,
+    @Req() request?: AuthenticatedRequest,
   ) {
-    return this.businessService.createPayment(
-      businessId,
-      invoiceId,
-      dto,
-    );
+    return request?.user?.userId
+      ? this.businessService.createPayment(
+          businessId,
+          invoiceId,
+          dto,
+          request!.user!.userId,
+        )
+      : this.businessService.createPayment(businessId, invoiceId, dto);
   }
 
   @Get(':businessId/invoices/:invoiceId/payments')
@@ -913,84 +1033,92 @@ findStockMovements(
     return this.businessService.findOne(businessId);
   }
 
-  @Post(':businessId/purchase-orders')
-@RequirePermissions('purchases.create')
-createPurchaseOrder(
+    @Post(':businessId/purchase-orders')
+  @RequirePermissions('purchases.create')
+  createPurchaseOrder(
+    @Param('businessId') businessId: string,
+    @Body() dto: CreatePurchaseOrderDto,
+    @Req() request?: AuthenticatedRequest,
+  ) {
+    return request?.user?.userId
+      ? this.businessService.createPurchaseOrder(businessId, dto, request.user.userId)
+      : this.businessService.createPurchaseOrder(businessId, dto);
+  }
+
+  @Get(':businessId/purchase-orders')
+  @RequirePermissions('purchases.read')
+  findPurchaseOrders(@Param('businessId') businessId: string) {
+    return this.businessService.findPurchaseOrders(businessId);
+  }
+
+  @Get(':businessId/purchase-orders/:purchaseOrderId')
+  @RequirePermissions('purchases.read')
+  findPurchaseOrder(
+    @Param('businessId') businessId: string,
+    @Param('purchaseOrderId') purchaseOrderId: string,
+  ) {
+    return this.businessService.findPurchaseOrder(businessId, purchaseOrderId);
+  }
+
+  @Patch(':businessId/purchase-orders/:purchaseOrderId')
+  @RequirePermissions('purchases.update')
+  updatePurchaseOrder(
+    @Param('businessId') businessId: string,
+    @Param('purchaseOrderId') purchaseOrderId: string,
+    @Body() dto: UpdatePurchaseOrderDto,
+    @Req() request?: AuthenticatedRequest,
+  ) {
+    return request?.user?.userId
+      ? this.businessService.updatePurchaseOrder(businessId, purchaseOrderId, dto, request.user.userId)
+      : this.businessService.updatePurchaseOrder(businessId, purchaseOrderId, dto);
+  }
+
+  @Post(':businessId/purchase-orders/:purchaseOrderId/order')
+  @RequirePermissions('purchases.update')
+  orderPurchaseOrder(
+    @Param('businessId') businessId: string,
+    @Param('purchaseOrderId') purchaseOrderId: string,
+    @Req() request?: AuthenticatedRequest,
+  ) {
+    return request?.user?.userId
+      ? this.businessService.orderPurchaseOrder(businessId, purchaseOrderId, request.user.userId)
+      : this.businessService.orderPurchaseOrder(businessId, purchaseOrderId);
+  }
+
+  @Post(':businessId/purchase-orders/:purchaseOrderId/receive')
+  @RequirePermissions('purchases.receive')
+  receivePurchaseOrder(
+    @Param('businessId') businessId: string,
+    @Param('purchaseOrderId') purchaseOrderId: string,
+    @Body() dto: ReceivePurchaseOrderDto,
+    @Req() request?: AuthenticatedRequest,
+  ) {
+    return request?.user?.userId
+      ? this.businessService.receivePurchaseOrder(businessId, purchaseOrderId, dto, request.user.userId)
+      : this.businessService.receivePurchaseOrder(businessId, purchaseOrderId, dto);
+  }
+
+  @Post(':businessId/purchase-orders/:purchaseOrderId/cancel')
+  @RequirePermissions('purchases.cancel')
+  cancelPurchaseOrder(
+    @Param('businessId') businessId: string,
+    @Param('purchaseOrderId') purchaseOrderId: string,
+    @Req() request?: AuthenticatedRequest,
+  ) {
+    return request?.user?.userId
+      ? this.businessService.cancelPurchaseOrder(businessId, purchaseOrderId, request.user.userId)
+      : this.businessService.cancelPurchaseOrder(businessId, purchaseOrderId);
+  }
+
+  @Get(':businessId/audit-logs')
+@UseGuards(BusinessMembershipGuard, PermissionsGuard)
+@RequirePermissions('audit.read')
+findAuditLogs(
   @Param('businessId') businessId: string,
-  @Body() dto: CreatePurchaseOrderDto,
+  @Query() dto: GetAuditLogsDto,
 ) {
-  return this.businessService.createPurchaseOrder(businessId, dto);
+  return this.businessService.findAuditLogs(businessId, dto);
 }
 
-@Get(':businessId/purchase-orders')
-@RequirePermissions('purchases.read')
-findPurchaseOrders(
-  @Param('businessId') businessId: string,
-) {
-  return this.businessService.findPurchaseOrders(businessId);
-}
 
-@Get(':businessId/purchase-orders/:purchaseOrderId')
-@RequirePermissions('purchases.read')
-findPurchaseOrder(
-  @Param('businessId') businessId: string,
-  @Param('purchaseOrderId') purchaseOrderId: string,
-) {
-  return this.businessService.findPurchaseOrder(
-    businessId,
-    purchaseOrderId,
-  );
-}
-
-@Patch(':businessId/purchase-orders/:purchaseOrderId')
-@RequirePermissions('purchases.update')
-updatePurchaseOrder(
-  @Param('businessId') businessId: string,
-  @Param('purchaseOrderId') purchaseOrderId: string,
-  @Body() dto: UpdatePurchaseOrderDto,
-) {
-  return this.businessService.updatePurchaseOrder(
-    businessId,
-    purchaseOrderId,
-    dto,
-  );
-}
-
-@Post(':businessId/purchase-orders/:purchaseOrderId/order')
-@RequirePermissions('purchases.update')
-orderPurchaseOrder(
-  @Param('businessId') businessId: string,
-  @Param('purchaseOrderId') purchaseOrderId: string,
-) {
-  return this.businessService.orderPurchaseOrder(
-    businessId,
-    purchaseOrderId,
-  );
-}
-
-@Post(':businessId/purchase-orders/:purchaseOrderId/receive')
-@RequirePermissions('purchases.receive')
-receivePurchaseOrder(
-  @Param('businessId') businessId: string,
-  @Param('purchaseOrderId') purchaseOrderId: string,
-  @Body() dto: ReceivePurchaseOrderDto,
-) {
-  return this.businessService.receivePurchaseOrder(
-    businessId,
-    purchaseOrderId,
-    dto,
-  );
-}
-
-@Post(':businessId/purchase-orders/:purchaseOrderId/cancel')
-@RequirePermissions('purchases.cancel')
-cancelPurchaseOrder(
-  @Param('businessId') businessId: string,
-  @Param('purchaseOrderId') purchaseOrderId: string,
-) {
-  return this.businessService.cancelPurchaseOrder(
-    businessId,
-    purchaseOrderId,
-  );
-}
 }

@@ -12,6 +12,8 @@ import { UpdateSupplierDto } from './dto/update-supplier.dto.js';
 import { CreateInvoiceDto } from './dto/create-invoice.dto.js';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto.js';
 import { GetInvoicesDto } from './dto/get-invoices.dto.js';
+import { GetPaymentsDto } from './dto/get-payments.dto.js';
+import { GetAuditLogsDto } from './dto/get-audit-logs.dto.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
 import {
   InvoiceStatus,
@@ -44,6 +46,7 @@ import { UpdateBusinessMemberRoleDto } from './dto/update-business-member-role.d
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -58,6 +61,31 @@ import {
 @Injectable()
 export class BusinessService {
   constructor(private readonly prisma: PrismaService) {}
+
+
+private async recordAuditLog(
+  businessId: string,
+  userId: string,
+  action: string,
+  entity: string,
+  entityId: string,
+  description: string,
+  newValues?: Prisma.InputJsonObject,
+  oldValues?: Prisma.InputJsonObject,
+) {
+  return this.prisma.auditLog.create({
+    data: {
+      businessId,
+      userId,
+      action,
+      entity,
+      entityId,
+      description,
+      ...(newValues ? { newValues } : {}),
+      ...(oldValues ? { oldValues } : {}),
+    },
+  });
+}
 
   async create(userId: string, dto: CreateBusinessDto) {
     const name = dto.name.trim();
@@ -256,9 +284,85 @@ async findRoles(businessId: string) {
   });
 }
 
+private async getActorPermissionKeys(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  userId: string,
+): Promise<Set<string>> {
+  const membership = await tx.businessMembership.findUnique({
+    where: {
+      businessId_userId: { businessId, userId },
+    },
+    select: { roleId: true },
+  });
+
+  if (!membership) {
+    throw new ForbiddenException(
+      'You are not a member of this business.',
+    );
+  }
+
+  const assignments = await tx.rolePermission.findMany({
+    where: {
+      businessId,
+      roleId: membership.roleId,
+    },
+    select: {
+      permission: {
+        select: { key: true },
+      },
+    },
+  });
+
+  return new Set(
+    assignments.map((assignment) => assignment.permission.key),
+  );
+}
+
+private async assertCanGrantPermissions(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  userId: string,
+  permissionKeys: string[],
+): Promise<void> {
+  const actorPermissions = await this.getActorPermissionKeys(
+    tx,
+    businessId,
+    userId,
+  );
+
+  const forbidden = permissionKeys.filter(
+    (permission) => !actorPermissions.has(permission),
+  );
+
+  if (forbidden.length > 0) {
+    throw new ForbiddenException(
+      `You cannot grant permissions you do not have: ${forbidden.join(', ')}`,
+    );
+  }
+}
+
+private async getRolePermissionKeys(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  roleId: string,
+): Promise<string[]> {
+  const assignments = await tx.rolePermission.findMany({
+    where: { businessId, roleId },
+    select: {
+      permission: {
+        select: { key: true },
+      },
+    },
+  });
+
+  return assignments.map((assignment) => assignment.permission.key);
+}
+
 async createRole(
   businessId: string,
   dto: CreateBusinessRoleDto,
+  userId?: string,
 ) {
   const name = dto.name.trim();
 
@@ -304,7 +408,7 @@ async createRole(
   }
 
     try {
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
     const existingRole = await tx.role.findFirst({
       where: {
         businessId,
@@ -319,6 +423,15 @@ async createRole(
     if (existingRole) {
       throw new ConflictException(
         'A role with this name already exists.',
+      );
+    }
+
+    if (userId) {
+      await this.assertCanGrantPermissions(
+        tx,
+        businessId,
+        userId,
+        dto.permissions,
       );
     }
 
@@ -369,6 +482,24 @@ async createRole(
       permissions: permissions.map((permission) => permission.key),
     };
       });
+
+    if (userId) {
+      await this.recordAuditLog(
+        businessId,
+        userId,
+        'CREATE',
+        'ROLE',
+        result.role.id,
+        `Created role ${result.role.name}.`,
+        {
+          name: result.role.name,
+          key: result.role.key,
+          permissions: result.permissions,
+        },
+      );
+    }
+
+    return result;
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -387,10 +518,11 @@ async createRole(
 async addMember(
   businessId: string,
   dto: AddBusinessMemberDto,
+  userId?: string,
 ) {
   const email = dto.email.trim().toLowerCase();
 
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const user = await tx.user.findUnique({
       where: { email },
       select: {
@@ -427,6 +559,21 @@ async addMember(
     if (role.key === 'OWNER') {
       throw new BadRequestException(
         'The Owner role cannot be assigned through this operation.',
+      );
+    }
+
+    if (userId) {
+      const rolePermissions = await this.getRolePermissionKeys(
+        tx,
+        businessId,
+        role.id,
+      );
+
+      await this.assertCanGrantPermissions(
+        tx,
+        businessId,
+        userId,
+        rolePermissions,
       );
     }
 
@@ -485,14 +632,36 @@ async addMember(
       },
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId,
+      userId,
+      'CREATE',
+      'BUSINESS_MEMBER',
+      result.membership.membershipId,
+      `Added ${result.membership.user.email} as a ${result.membership.role.name}.`,
+      {
+        userId: result.membership.user.id,
+        name: result.membership.user.name ?? '',
+        email: result.membership.user.email,
+        roleId: result.membership.role.id,
+        roleName: result.membership.role.name,
+        roleKey: result.membership.role.key,
+      },
+    );
+  }
+
+  return result;
 }
 
 async updateMemberRole(
   businessId: string,
   membershipId: string,
   dto: UpdateBusinessMemberRoleDto,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const membership = await tx.businessMembership.findFirst({
       where: {
         id: membershipId,
@@ -502,6 +671,8 @@ async updateMemberRole(
         id: true,
         role: {
           select: {
+            id: true,
+            name: true,
             key: true,
           },
         },
@@ -544,6 +715,21 @@ async updateMemberRole(
       );
     }
 
+    if (userId) {
+      const rolePermissions = await this.getRolePermissionKeys(
+        tx,
+        businessId,
+        role.id,
+      );
+
+      await this.assertCanGrantPermissions(
+        tx,
+        businessId,
+        userId,
+        rolePermissions,
+      );
+    }
+
     const updatedMembership =
       await tx.businessMembership.update({
         where: {
@@ -573,22 +759,49 @@ async updateMemberRole(
       });
 
     return {
-      message: 'Team member role updated successfully.',
-      membership: {
-        membershipId: updatedMembership.id,
-        joinedAt: updatedMembership.createdAt,
-        user: updatedMembership.user,
-        role: updatedMembership.role,
+      response: {
+        message: 'Team member role updated successfully.',
+        membership: {
+          membershipId: updatedMembership.id,
+          joinedAt: updatedMembership.createdAt,
+          user: updatedMembership.user,
+          role: updatedMembership.role,
+        },
       },
+      previousRole: membership.role,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId,
+      userId,
+      'UPDATE',
+      'BUSINESS_MEMBER',
+      result.response.membership.membershipId,
+      `Changed ${result.response.membership.user.email}'s role to ${result.response.membership.role.name}.`,
+      {
+        roleId: result.response.membership.role.id,
+        roleName: result.response.membership.role.name,
+        roleKey: result.response.membership.role.key,
+      },
+      {
+        roleId: result.previousRole.id,
+        roleName: result.previousRole.name,
+        roleKey: result.previousRole.key,
+      },
+    );
+  }
+
+  return result.response;
 }
 
 async removeMember(
   businessId: string,
   membershipId: string,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const membership = await tx.businessMembership.findFirst({
       where: {
         id: membershipId,
@@ -598,6 +811,8 @@ async removeMember(
         id: true,
         role: {
           select: {
+            id: true,
+            name: true,
             key: true,
           },
         },
@@ -622,6 +837,21 @@ async removeMember(
       );
     }
 
+    if (userId) {
+      const rolePermissions = await this.getRolePermissionKeys(
+        tx,
+        businessId,
+        membership.role.id,
+      );
+
+      await this.assertCanGrantPermissions(
+        tx,
+        businessId,
+        userId,
+        rolePermissions,
+      );
+    }
+
     await tx.businessMembership.delete({
       where: {
         id: membership.id,
@@ -629,15 +859,41 @@ async removeMember(
     });
 
     return {
-      message: 'Team member removed successfully.',
       member: membership.user,
+      role: membership.role,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId,
+      userId,
+      'DELETE',
+      'BUSINESS_MEMBER',
+      membershipId,
+      `Removed ${result.member.email} from the business.`,
+      undefined,
+      {
+        name: result.member.name ?? '',
+        email: result.member.email,
+        roleId: result.role.id,
+        roleName: result.role.name,
+        roleKey: result.role.key,
+      },
+    );
+  }
+
+  return {
+    message: 'Team member removed successfully.',
+    member: result.member,
+  };
 }
+
 
 async createProduct(
   businessId: string,
   dto: CreateProductDto,
+  userId?: string,
 ) {
   const name = dto.name.trim();
   const sku = dto.sku.trim().toUpperCase();
@@ -688,6 +944,22 @@ async createProduct(
         isActive: dto.isActive ?? true,
       },
     });
+
+    if (userId) {
+      await this.recordAuditLog(
+      businessId,
+      userId,
+      'CREATE',
+      'PRODUCT',
+      product.id,
+      `Created product ${product.name} (${product.sku}).`,
+      {
+        name: product.name,
+        sku: product.sku,
+        sellingPrice: product.sellingPrice.toString(),
+      },
+      );
+    }
 
     return {
       message: 'Product created successfully.',
@@ -748,6 +1020,7 @@ async updateProduct(
   businessId: string,
   productId: string,
   dto: UpdateProductDto,
+  userId?: string,
 ) {
   const existingProduct = await this.prisma.product.findFirst({
     where: {
@@ -842,13 +1115,32 @@ async updateProduct(
   try {
     const product = await this.prisma.product.update({
       where: {
-        id: productId,
+        businessId_id: {
+          businessId,
+          id: productId,
+        },
       },
       data,
       include: {
         category: true,
       },
     });
+
+    if (userId) {
+      await this.recordAuditLog(
+      businessId,
+      userId,
+      'UPDATE',
+      'PRODUCT',
+      product.id,
+      `Updated product ${product.name} (${product.sku}).`,
+      {
+        name: product.name,
+        sku: product.sku,
+        sellingPrice: product.sellingPrice.toString(),
+      },
+      );
+    }
 
     return {
       message: 'Product updated successfully.',
@@ -1053,8 +1345,9 @@ async deleteCategory(
 async createPurchaseOrder(
   businessId: string,
   dto: CreatePurchaseOrderDto,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const supplier = await tx.supplier.findFirst({
       where: {
         id: dto.supplierId,
@@ -1187,6 +1480,22 @@ async createPurchaseOrder(
       purchaseOrder,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'PURCHASE_ORDER',
+      result.purchaseOrder.id,
+      `Created purchase order ${result.purchaseOrder.orderNumber}.`,
+      {
+        orderNumber: result.purchaseOrder.orderNumber,
+        supplierId: result.purchaseOrder.supplierId,
+        total: result.purchaseOrder.total.toString(),
+        status: result.purchaseOrder.status,
+      },
+    );
+  }
+
+  return result;
 }
 
 async findPurchaseOrders(businessId: string) {
@@ -1238,8 +1547,9 @@ async updatePurchaseOrder(
   businessId: string,
   purchaseOrderId: string,
   dto: UpdatePurchaseOrderDto,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const existing = await tx.purchaseOrder.findFirst({
       where: {
         id: purchaseOrderId,
@@ -1371,7 +1681,12 @@ async updatePurchaseOrder(
     }
 
     const purchaseOrder = await tx.purchaseOrder.update({
-      where: { id: existing.id },
+      where: {
+        businessId_id: {
+          businessId,
+          id: existing.id,
+        },
+      },
       data: {
         ...(dto.supplierId !== undefined && {
           supplierId: dto.supplierId,
@@ -1403,11 +1718,28 @@ async updatePurchaseOrder(
       purchaseOrder,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'UPDATE', 'PURCHASE_ORDER',
+      result.purchaseOrder.id,
+      `Updated purchase order ${result.purchaseOrder.orderNumber}.`,
+      {
+        orderNumber: result.purchaseOrder.orderNumber,
+        supplierId: result.purchaseOrder.supplierId,
+        total: result.purchaseOrder.total.toString(),
+        status: result.purchaseOrder.status,
+      },
+    );
+  }
+
+  return result;
 }
 
 async orderPurchaseOrder(
   businessId: string,
   purchaseOrderId: string,
+  userId?: string,
 ) {
   const existing = await this.prisma.purchaseOrder.findFirst({
     where: {
@@ -1433,9 +1765,24 @@ async orderPurchaseOrder(
   }
 
   const purchaseOrder = await this.prisma.purchaseOrder.update({
-    where: { id: existing.id },
+    where: {
+        businessId_id: {
+          businessId,
+          id: existing.id,
+        },
+      },
     data: { status: 'ORDERED' },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'ORDER', 'PURCHASE_ORDER',
+      purchaseOrder.id,
+      `Marked purchase order ${purchaseOrder.orderNumber} as ordered.`,
+      { status: 'ORDERED' },
+      { status: existing.status },
+    );
+  }
 
   return {
     message: 'Purchase order marked as ordered.',
@@ -1446,6 +1793,7 @@ async orderPurchaseOrder(
 async cancelPurchaseOrder(
   businessId: string,
   purchaseOrderId: string,
+  userId?: string,
 ) {
   const existing = await this.prisma.purchaseOrder.findFirst({
     where: {
@@ -1482,9 +1830,24 @@ async cancelPurchaseOrder(
   }
 
   const purchaseOrder = await this.prisma.purchaseOrder.update({
-    where: { id: existing.id },
+    where: {
+        businessId_id: {
+          businessId,
+          id: existing.id,
+        },
+      },
     data: { status: 'CANCELLED' },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CANCEL', 'PURCHASE_ORDER',
+      purchaseOrder.id,
+      `Cancelled purchase order ${purchaseOrder.orderNumber}.`,
+      { status: 'CANCELLED' },
+      { status: existing.status },
+    );
+  }
 
   return {
     message: 'Purchase order cancelled successfully.',
@@ -1496,8 +1859,9 @@ async receivePurchaseOrder(
   businessId: string,
   purchaseOrderId: string,
   dto: ReceivePurchaseOrderDto,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const purchaseOrder = await tx.purchaseOrder.findFirst({
       where: {
         id: purchaseOrderId,
@@ -1664,6 +2028,22 @@ async receivePurchaseOrder(
       },
     });
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'RECEIVE', 'PURCHASE_ORDER',
+      result.id,
+      `Received stock for purchase order ${result.orderNumber}.`,
+      {
+        orderNumber: result.orderNumber,
+        status: result.status,
+        locationId: dto.locationId,
+        receivedItems: dto.items.length,
+      },
+    );
+  }
+
+  return result;
 }
 
 // EXPENSE CATEGORIES
@@ -1671,6 +2051,7 @@ async receivePurchaseOrder(
 async createExpenseCategory(
   businessId: string,
   dto: CreateExpenseCategoryDto,
+  userId?: string,
 ) {
   const name = dto.name.trim();
 
@@ -1685,6 +2066,15 @@ async createExpenseCategory(
       description: dto.description?.trim() || null,
     },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'EXPENSE_CATEGORY',
+      category.id,
+      `Created expense category ${category.name}.`,
+      { name: category.name, description: category.description ?? '' },
+    );
+  }
 
   return {
     message: 'Expense category created successfully.',
@@ -1724,6 +2114,7 @@ async updateExpenseCategory(
   businessId: string,
   categoryId: string,
   dto: UpdateExpenseCategoryDto,
+  userId?: string,
 ) {
   const existing = await this.prisma.expenseCategory.findFirst({
     where: { id: categoryId, businessId },
@@ -1754,9 +2145,23 @@ async updateExpenseCategory(
   }
 
   const category = await this.prisma.expenseCategory.update({
-    where: { id: existing.id },
+    where: {
+      businessId_id: {
+        businessId,
+        id: existing.id,
+      },
+    },
     data,
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'UPDATE', 'EXPENSE_CATEGORY',
+      category.id,
+      `Updated expense category ${category.name}.`,
+      { name: category.name, description: category.description ?? '' },
+    );
+  }
 
   return {
     message: 'Expense category updated successfully.',
@@ -1767,6 +2172,7 @@ async updateExpenseCategory(
 async deleteExpenseCategory(
   businessId: string,
   categoryId: string,
+  userId?: string,
 ) {
   const category = await this.prisma.expenseCategory.findFirst({
     where: { id: categoryId, businessId },
@@ -1787,8 +2193,23 @@ async deleteExpenseCategory(
   }
 
   await this.prisma.expenseCategory.delete({
-    where: { id: category.id },
+    where: {
+      businessId_id: {
+        businessId,
+        id: category.id,
+      },
+    },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'DELETE', 'EXPENSE_CATEGORY',
+      category.id,
+      'Deleted an expense category.',
+      undefined,
+      { categoryId: category.id },
+    );
+  }
 
   return { message: 'Expense category deleted successfully.' };
 }
@@ -1798,6 +2219,7 @@ async deleteExpenseCategory(
 async createExpense(
   businessId: string,
   dto: CreateExpenseDto,
+  userId?: string,
 ) {
   const category = await this.prisma.expenseCategory.findFirst({
     where: { id: dto.categoryId, businessId },
@@ -1830,6 +2252,21 @@ async createExpense(
     },
     include: { category: true },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'EXPENSE',
+      expense.id,
+      `Recorded expense: ${expense.description}.`,
+      {
+        categoryId: expense.categoryId,
+        description: expense.description,
+        amount: expense.amount.toString(),
+        method: expense.method,
+        expenseDate: expense.expenseDate.toISOString(),
+      },
+    );
+  }
 
   return {
     message: 'Expense recorded successfully.',
@@ -1888,6 +2325,7 @@ async updateExpense(
   businessId: string,
   expenseId: string,
   dto: UpdateExpenseDto,
+  userId?: string,
 ) {
   const existing = await this.prisma.expense.findFirst({
     where: { id: expenseId, businessId },
@@ -1948,10 +2386,30 @@ async updateExpense(
   }
 
   const expense = await this.prisma.expense.update({
-    where: { id: existing.id },
+    where: {
+      businessId_id: {
+        businessId,
+        id: existing.id,
+      },
+    },
     data,
     include: { category: true },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'UPDATE', 'EXPENSE',
+      expense.id,
+      `Updated expense: ${expense.description}.`,
+      {
+        categoryId: expense.categoryId,
+        description: expense.description,
+        amount: expense.amount.toString(),
+        method: expense.method,
+        expenseDate: expense.expenseDate.toISOString(),
+      },
+    );
+  }
 
   return {
     message: 'Expense updated successfully.',
@@ -1962,6 +2420,7 @@ async updateExpense(
 async deleteExpense(
   businessId: string,
   expenseId: string,
+  userId?: string,
 ) {
   const expense = await this.prisma.expense.findFirst({
     where: { id: expenseId, businessId },
@@ -1973,8 +2432,23 @@ async deleteExpense(
   }
 
   await this.prisma.expense.delete({
-    where: { id: expense.id },
+    where: {
+      businessId_id: {
+        businessId,
+        id: expense.id,
+      },
+    },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'DELETE', 'EXPENSE',
+      expense.id,
+      'Deleted an expense record.',
+      undefined,
+      { expenseId: expense.id },
+    );
+  }
 
   return { message: 'Expense deleted successfully.' };
 }
@@ -2377,7 +2851,16 @@ async getExpenseSummary(
   const expenseDate: Prisma.DateTimeFilter = {};
 
   if (fromDate) expenseDate.gte = new Date(fromDate);
-  if (toDate) expenseDate.lte = new Date(toDate);
+
+  if (toDate) {
+    const endDate = new Date(toDate);
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+      endDate.setUTCHours(23, 59, 59, 999);
+    }
+
+    expenseDate.lte = endDate;
+  }
 
   const where: Prisma.ExpenseWhereInput = {
     businessId,
@@ -2420,6 +2903,7 @@ async getExpenseSummary(
 async createSupplier(
   businessId: string,
   dto: CreateSupplierDto,
+  userId?: string,
 ) {
   const name = dto.name.trim();
 
@@ -2438,6 +2922,20 @@ async createSupplier(
       notes: dto.notes?.trim() || null,
     },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'SUPPLIER', supplier.id,
+      `Created supplier ${supplier.name}.`,
+      {
+        name: supplier.name,
+        email: supplier.email,
+        phone: supplier.phone,
+        address: supplier.address,
+        taxPin: supplier.taxPin,
+      },
+    );
+  }
 
   return {
     message: 'Supplier created successfully.',
@@ -2476,19 +2974,14 @@ async updateSupplier(
   businessId: string,
   supplierId: string,
   dto: UpdateSupplierDto,
+  userId?: string,
 ) {
   const existing = await this.prisma.supplier.findFirst({
-    where: {
-      id: supplierId,
-      businessId,
-    },
-    select: { id: true },
+    where: { id: supplierId, businessId },
   });
 
   if (!existing) {
-    throw new NotFoundException(
-      'Supplier not found in this business.',
-    );
+    throw new NotFoundException('Supplier not found in this business.');
   }
 
   const data: {
@@ -2503,44 +2996,51 @@ async updateSupplier(
 
   if (dto.name !== undefined) {
     const name = dto.name.trim();
-
     if (!name) {
-      throw new BadRequestException(
-        'Supplier name cannot be empty.',
-      );
+      throw new BadRequestException('Supplier name cannot be empty.');
     }
-
     data.name = name;
   }
 
-  if (dto.email !== undefined) {
-    data.email = dto.email.trim().toLowerCase() || null;
-  }
-
-  if (dto.phone !== undefined) {
-    data.phone = dto.phone.trim() || null;
-  }
-
-  if (dto.address !== undefined) {
-    data.address = dto.address.trim() || null;
-  }
-
-  if (dto.taxPin !== undefined) {
-    data.taxPin = dto.taxPin.trim() || null;
-  }
-
-  if (dto.notes !== undefined) {
-    data.notes = dto.notes.trim() || null;
-  }
-
-  if (dto.isActive !== undefined) {
-    data.isActive = dto.isActive;
-  }
+  if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase() || null;
+  if (dto.phone !== undefined) data.phone = dto.phone.trim() || null;
+  if (dto.address !== undefined) data.address = dto.address.trim() || null;
+  if (dto.taxPin !== undefined) data.taxPin = dto.taxPin.trim() || null;
+  if (dto.notes !== undefined) data.notes = dto.notes.trim() || null;
+  if (dto.isActive !== undefined) data.isActive = dto.isActive;
 
   const supplier = await this.prisma.supplier.update({
-    where: { id: existing.id },
+    where: {
+      businessId_id: {
+        businessId,
+        id: existing.id,
+      },
+    },
     data,
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'UPDATE', 'SUPPLIER', supplier.id,
+      `Updated supplier ${supplier.name}.`,
+      {
+        name: supplier.name,
+        email: supplier.email,
+        phone: supplier.phone,
+        address: supplier.address,
+        taxPin: supplier.taxPin,
+        isActive: supplier.isActive,
+      },
+      {
+        name: existing.name,
+        email: existing.email,
+        phone: existing.phone,
+        address: existing.address,
+        taxPin: existing.taxPin,
+        isActive: existing.isActive,
+      },
+    );
+  }
 
   return {
     message: 'Supplier updated successfully.',
@@ -2551,24 +3051,23 @@ async updateSupplier(
 async deleteSupplier(
   businessId: string,
   supplierId: string,
+  userId?: string,
 ) {
   const supplier = await this.prisma.supplier.findFirst({
-    where: {
-      id: supplierId,
-      businessId,
-    },
+    where: { id: supplierId, businessId },
     select: {
       id: true,
-      _count: {
-        select: { purchaseOrders: true },
-      },
+      name: true,
+      email: true,
+      phone: true,
+      address: true,
+      taxPin: true,
+      _count: { select: { purchaseOrders: true } },
     },
   });
 
   if (!supplier) {
-    throw new NotFoundException(
-      'Supplier not found in this business.',
-    );
+    throw new NotFoundException('Supplier not found in this business.');
   }
 
   if (supplier._count.purchaseOrders > 0) {
@@ -2578,8 +3077,28 @@ async deleteSupplier(
   }
 
   await this.prisma.supplier.delete({
-    where: { id: supplier.id },
+    where: {
+      businessId_id: {
+        businessId,
+        id: supplier.id,
+      },
+    },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'DELETE', 'SUPPLIER', supplier.id,
+      `Deleted supplier ${supplier.name}.`,
+      undefined,
+      {
+        name: supplier.name,
+        email: supplier.email,
+        phone: supplier.phone,
+        address: supplier.address,
+        taxPin: supplier.taxPin,
+      },
+    );
+  }
 
   return {
     message: 'Supplier deleted successfully.',
@@ -2589,15 +3108,13 @@ async deleteSupplier(
 async createCustomer(
   businessId: string,
   dto: CreateCustomerDto,
+  userId?: string,
 ) {
   const name = dto.name.trim();
 
   if (!name) {
-    throw new BadRequestException(
-      'Customer name cannot be empty.',
-    );
+    throw new BadRequestException('Customer name cannot be empty.');
   }
-
 
   const customer = await this.prisma.customer.create({
     data: {
@@ -2608,6 +3125,19 @@ async createCustomer(
       address: dto.address?.trim() || null,
     },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'CUSTOMER', customer.id,
+      `Created customer ${customer.name}.`,
+      {
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        address: customer.address,
+      },
+    );
+  }
 
   return {
     message: 'Customer created successfully.',
@@ -2650,22 +3180,22 @@ async updateCustomer(
   businessId: string,
   customerId: string,
   dto: UpdateCustomerDto,
+  userId?: string,
 ) {
   const existingCustomer = await this.prisma.customer.findFirst({
-    where: {
-      id: customerId,
-      businessId,
-    },
-    select: {
-      id: true,
-    },
+    where: { id: customerId, businessId },
+    select: { id: true },
   });
 
   if (!existingCustomer) {
-    throw new NotFoundException(
-      'Customer not found in this business.',
-    );
+    throw new NotFoundException('Customer not found in this business.');
   }
+
+  const oldCustomer = userId
+    ? await this.prisma.customer.findFirst({
+        where: { id: customerId, businessId },
+      })
+    : null;
 
   const data: {
     name?: string;
@@ -2676,34 +3206,44 @@ async updateCustomer(
 
   if (dto.name !== undefined) {
     const name = dto.name.trim();
-
     if (!name) {
-      throw new BadRequestException(
-        'Customer name cannot be empty.',
-      );
+      throw new BadRequestException('Customer name cannot be empty.');
     }
-
     data.name = name;
   }
 
-  if (dto.email !== undefined) {
-    data.email = dto.email.trim().toLowerCase() || null;
-  }
-
-  if (dto.phone !== undefined) {
-    data.phone = dto.phone.trim() || null;
-  }
-
-  if (dto.address !== undefined) {
-    data.address = dto.address.trim() || null;
-  }
+  if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase() || null;
+  if (dto.phone !== undefined) data.phone = dto.phone.trim() || null;
+  if (dto.address !== undefined) data.address = dto.address.trim() || null;
 
   const customer = await this.prisma.customer.update({
     where: {
-      id: existingCustomer.id,
+      businessId_id: {
+        businessId,
+        id: existingCustomer.id,
+      },
     },
     data,
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'UPDATE', 'CUSTOMER', customer.id,
+      `Updated customer ${customer.name}.`,
+      {
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        address: customer.address,
+      },
+      {
+        name: oldCustomer?.name ?? null,
+        email: oldCustomer?.email ?? null,
+        phone: oldCustomer?.phone ?? null,
+        address: oldCustomer?.address ?? null,
+      },
+    );
+  }
 
   return {
     message: 'Customer updated successfully.',
@@ -2714,7 +3254,21 @@ async updateCustomer(
 async deleteCustomer(
   businessId: string,
   customerId: string,
+  userId?: string,
 ) {
+  const customer = userId
+    ? await this.prisma.customer.findFirst({
+        where: { id: customerId, businessId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          address: true,
+        },
+      })
+    : null;
+
   const result = await this.prisma.customer.deleteMany({
     where: {
       id: customerId,
@@ -2723,8 +3277,20 @@ async deleteCustomer(
   });
 
   if (result.count === 0) {
-    throw new NotFoundException(
-      'Customer not found in this business.',
+    throw new NotFoundException('Customer not found in this business.');
+  }
+
+  if (userId && customer) {
+    await this.recordAuditLog(
+      businessId, userId, 'DELETE', 'CUSTOMER', customer.id,
+      `Deleted customer ${customer.name}.`,
+      undefined,
+      {
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        address: customer.address,
+      },
     );
   }
 
@@ -2736,6 +3302,7 @@ async deleteCustomer(
 async createStockLocation(
   businessId: string,
   dto: CreateStockLocationDto,
+  userId?: string,
 ) {
   const name = dto.name.trim();
 
@@ -2753,6 +3320,17 @@ async createStockLocation(
         description: dto.description?.trim() || null,
       },
     });
+
+    if (userId) {
+      await this.recordAuditLog(
+        businessId, userId, 'CREATE', 'STOCK_LOCATION', location.id,
+        `Created stock location ${location.name}.`,
+        {
+          name: location.name,
+          description: location.description,
+        },
+      );
+    }
 
     return {
       message: 'Stock location created successfully.',
@@ -2803,6 +3381,7 @@ async updateStockLocation(
   businessId: string,
   locationId: string,
   dto: UpdateStockLocationDto,
+  userId?: string,
 ) {
   const existingLocation = await this.findStockLocation(
     businessId,
@@ -2838,10 +3417,30 @@ async updateStockLocation(
   try {
     const location = await this.prisma.stockLocation.update({
       where: {
-        id: existingLocation.id,
+        businessId_id: {
+          businessId,
+          id: existingLocation.id,
+        },
       },
       data,
     });
+
+    if (userId) {
+      await this.recordAuditLog(
+        businessId, userId, 'UPDATE', 'STOCK_LOCATION', location.id,
+        `Updated stock location ${location.name}.`,
+        {
+          name: location.name,
+          description: location.description,
+          isActive: location.isActive,
+        },
+        {
+          name: existingLocation.name,
+          description: existingLocation.description,
+          isActive: existingLocation.isActive,
+        },
+      );
+    }
 
     return {
       message: 'Stock location updated successfully.',
@@ -2864,6 +3463,7 @@ async updateStockLocation(
 async deleteStockLocation(
   businessId: string,
   locationId: string,
+  userId?: string,
 ) {
   const location = await this.findStockLocation(
     businessId,
@@ -2896,9 +3496,25 @@ async deleteStockLocation(
 
   await this.prisma.stockLocation.delete({
     where: {
-      id: location.id,
+      businessId_id: {
+        businessId,
+        id: location.id,
+      },
     },
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'DELETE', 'STOCK_LOCATION', location.id,
+      `Deleted stock location ${location.name}.`,
+      undefined,
+      {
+        name: location.name,
+        description: location.description,
+        isActive: location.isActive,
+      },
+    );
+  }
 
   return {
     message: 'Stock location deleted successfully.',
@@ -2908,8 +3524,9 @@ async deleteStockLocation(
 async receiveStock(
   businessId: string,
   dto: CreateStockReceiptDto,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
       where: {
         id: dto.productId,
@@ -2979,13 +3596,30 @@ async receiveStock(
       movement,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'STOCK_MOVEMENT',
+      result.movement.id, 'Received stock into inventory.',
+      {
+        type: 'RECEIPT',
+        productId: dto.productId,
+        locationId: dto.locationId,
+        quantity: dto.quantity,
+        ...(dto.reference ? { reference: dto.reference } : {}),
+      },
+    );
+  }
+
+  return result;
 }
 
 async issueStock(
   businessId: string,
   dto: CreateStockIssueDto,
+  userId?: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
       where: {
         id: dto.productId,
@@ -3066,14 +3700,31 @@ async issueStock(
       movement,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'STOCK_MOVEMENT',
+      result.movement.id, 'Issued stock from inventory.',
+      {
+        type: 'ISSUE',
+        productId: dto.productId,
+        locationId: dto.locationId,
+        quantity: dto.quantity,
+        ...(dto.reference ? { reference: dto.reference } : {}),
+      },
+    );
+  }
+
+  return result;
 }
 
 async adjustStock(
   businessId: string,
   dto: CreateStockAdjustmentDto,
+  userId?: string,
 ) {
   try {
-    return await this.prisma.$transaction(
+    const result = await this.prisma.$transaction(
       async (tx) => {
         const product = await tx.product.findFirst({
           where: {
@@ -3165,6 +3816,24 @@ async adjustStock(
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       },
     );
+
+    if (userId) {
+      await this.recordAuditLog(
+        businessId, userId, 'CREATE', 'STOCK_MOVEMENT',
+        result.movement.id, 'Adjusted inventory stock quantity.',
+        {
+          type: 'ADJUSTMENT',
+          productId: dto.productId,
+          locationId: dto.locationId,
+          previousQuantity: result.previousQuantity.toString(),
+          newQuantity: result.newQuantity.toString(),
+          difference: result.difference.toString(),
+          ...(dto.reference ? { reference: dto.reference } : {}),
+        },
+      );
+    }
+
+    return result;
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -3182,6 +3851,7 @@ async adjustStock(
 async transferStock(
   businessId: string,
   dto: CreateStockTransferDto,
+  userId?: string,
 ) {
   if (dto.fromLocationId === dto.toLocationId) {
     throw new BadRequestException(
@@ -3189,7 +3859,7 @@ async transferStock(
     );
   }
 
-  return this.prisma.$transaction(async (tx) => {
+  const result = await this.prisma.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
       where: {
         id: dto.productId,
@@ -3297,6 +3967,23 @@ async transferStock(
       movement,
     };
   });
+
+  if (userId) {
+    await this.recordAuditLog(
+      businessId, userId, 'CREATE', 'STOCK_MOVEMENT',
+      result.movement.id, 'Transferred stock between locations.',
+      {
+        type: 'TRANSFER',
+        productId: dto.productId,
+        fromLocationId: dto.fromLocationId,
+        toLocationId: dto.toLocationId,
+        quantity: dto.quantity,
+        ...(dto.reference ? { reference: dto.reference } : {}),
+      },
+    );
+  }
+
+  return result;
 }
 
 async findStockLevels(
@@ -3398,13 +4085,15 @@ async findStockMovements(
               ? { gte: new Date(dto.fromDate) }
               : {}),
             ...(dto.toDate
-              ? {
-                  lt: new Date(
-                    new Date(dto.toDate).setDate(
-                      new Date(dto.toDate).getDate() + 1,
-                    ),
-                  ),
-                }
+              ? (() => {
+                  const endDate = new Date(dto.toDate!);
+
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(dto.toDate!)) {
+                    endDate.setUTCHours(23, 59, 59, 999);
+                  }
+
+                  return { lte: endDate };
+                })()
               : {}),
           },
         }
@@ -3488,13 +4177,19 @@ async createQuote(businessId: string, dto: CreateQuoteDto) {
       discountTotal = discountTotal.add(discount);
 
       return {
-        businessId,
-        productId: product.id,
         description: product.name,
         quantity,
         unitPrice,
         discount,
         total,
+        product: {
+          connect: {
+            businessId_id: {
+              businessId,
+              id: product.id,
+            },
+          },
+        },
       };
     });
 
@@ -3772,7 +4467,7 @@ async updateQuoteStatus(
   });
 }
 
-async createSale(businessId: string, dto: CreateSaleDto) {
+async createSale(businessId: string, dto: CreateSaleDto, userId?: string) {
   if (!dto.items?.length) {
     throw new BadRequestException('A sale must contain at least one item.');
   }
@@ -3874,7 +4569,31 @@ async createSale(businessId: string, dto: CreateSaleDto) {
         subtotal,
         discount: discountTotal,
         total: subtotal.sub(discountTotal),
-        items: { create: items },
+        items: {
+          create: items.map((item) => ({
+            description: item.description,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            discount: item.discount,
+            total: item.total,
+            product: {
+              connect: {
+                businessId_id: {
+                  businessId,
+                  id: item.productId,
+                },
+              },
+            },
+            location: {
+              connect: {
+                businessId_id: {
+                  businessId,
+                  id: item.locationId,
+                },
+              },
+            },
+          })),
+        },
       },
       include: {
         customer: true,
@@ -3883,6 +4602,25 @@ async createSale(businessId: string, dto: CreateSaleDto) {
         },
       },
     });
+
+    if (userId) {
+      await tx.auditLog.create({
+        data: {
+          businessId,
+          userId,
+          action: 'CREATE',
+          entity: 'SALE',
+          entityId: sale.id,
+          description: `Created sale ${sale.saleNumber}.`,
+          newValues: {
+            saleNumber: sale.saleNumber,
+            total: sale.total.toString(),
+            customerId: sale.customerId,
+            quoteId: sale.quoteId,
+          },
+        },
+      });
+    }
 
     return {
       message: 'Sale created successfully.',
@@ -4200,7 +4938,7 @@ async cancelSale(businessId: string, saleId: string) {
   });
 }
 
-async createInvoice(businessId: string, dto: CreateInvoiceDto) {
+async createInvoice(businessId: string, dto: CreateInvoiceDto, userId?: string) {
   return this.prisma.$transaction(async (tx) => {
     const sale = await tx.sale.findFirst({
       where: {
@@ -4253,7 +4991,6 @@ async createInvoice(businessId: string, dto: CreateInvoiceDto) {
         notes: dto.notes,
         items: {
           create: sale.items.map((item) => ({
-            businessId,
             productId: item.productId,
             description: item.description,
             quantity: item.quantity,
@@ -4269,6 +5006,25 @@ async createInvoice(businessId: string, dto: CreateInvoiceDto) {
         sale: true,
       },
     });
+
+    if (userId) {
+      await tx.auditLog.create({
+        data: {
+          businessId,
+          userId,
+          action: 'CREATE',
+          entity: 'INVOICE',
+          entityId: invoice.id,
+          description: `Created invoice ${invoice.invoiceNumber}.`,
+          newValues: {
+            invoiceNumber: invoice.invoiceNumber,
+            total: invoice.total.toString(),
+            saleId: invoice.saleId,
+            customerId: invoice.customerId,
+          },
+        },
+      });
+    }
 
     return invoice;
   });
@@ -4377,6 +5133,7 @@ async createPayment(
   businessId: string,
   invoiceId: string,
   dto: CreatePaymentDto,
+  userId?: string,
 ) {
   try {
     return await this.prisma.$transaction(
@@ -4467,6 +5224,26 @@ async createPayment(
           },
         });
 
+        if (userId) {
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              userId,
+              action: 'CREATE',
+              entity: 'PAYMENT',
+              entityId: payment.id,
+              description: `Recorded payment of ${amount.toString()} for invoice ${invoice.invoiceNumber}.`,
+              newValues: {
+                amount: amount.toString(),
+                method: payment.method,
+                reference: payment.reference,
+                invoiceId,
+                invoiceNumber: invoice.invoiceNumber,
+              },
+            },
+          });
+        }
+
         return {
           payment,
           invoice: updatedInvoice,
@@ -4490,6 +5267,93 @@ async createPayment(
 
     throw error;
   }
+}
+
+async findPayments(businessId: string, dto: GetPaymentsDto) {
+  const page = dto.page ?? 1;
+  const limit = dto.limit ?? 20;
+  const endDate = dto.endDate ? new Date(dto.endDate) : undefined;
+
+  // Include the entire day when the filter contains only a date.
+  if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(dto.endDate!)) {
+    endDate.setUTCHours(23, 59, 59, 999);
+  }
+
+  const where: Prisma.PaymentWhereInput = {
+    businessId,
+    ...(dto.method ? { method: dto.method } : {}),
+    ...(dto.startDate || dto.endDate
+      ? {
+          paidAt: {
+            ...(dto.startDate ? { gte: new Date(dto.startDate) } : {}),
+            ...(endDate ? { lte: endDate } : {}),
+          },
+        }
+      : {}),
+    ...(dto.search
+      ? {
+          OR: [
+            { reference: { contains: dto.search, mode: 'insensitive' } },
+            {
+              invoice: {
+                is: {
+                  invoiceNumber: {
+                    contains: dto.search,
+                    mode: 'insensitive',
+                  },
+                },
+              },
+            },
+            {
+              invoice: {
+                is: {
+                  customer: {
+                    is: {
+                      name: {
+                        contains: dto.search,
+                        mode: 'insensitive',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [payments, total, aggregate] = await Promise.all([
+    this.prisma.payment.findMany({
+      where,
+      include: {
+        invoice: {
+          include: {
+            customer: true,
+          },
+        },
+      },
+      orderBy: { paidAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    this.prisma.payment.count({ where }),
+    this.prisma.payment.aggregate({
+      where,
+      _sum: { amount: true },
+    }),
+  ]);
+
+  return {
+    payments,
+    totalCollected: aggregate._sum.amount ?? new Prisma.Decimal(0),
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
 }
 
 async updateInvoice(
@@ -4654,5 +5518,76 @@ async findOne(businessId: string) {
 
   return business;
 }
+
+
+async findAuditLogs(businessId: string, dto: GetAuditLogsDto) {
+  const page = dto.page ?? 1;
+  const limit = dto.limit ?? 20;
+
+  const endDate = dto.endDate ? new Date(dto.endDate) : undefined;
+  if (endDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(dto.endDate!)) {
+    endDate.setUTCHours(23, 59, 59, 999);
+  }
+
+  const where: Prisma.AuditLogWhereInput = {
+    businessId,
+    ...(dto.action ? { action: dto.action } : {}),
+    ...(dto.entity ? { entity: dto.entity } : {}),
+    ...(dto.startDate || endDate
+      ? {
+          createdAt: {
+            ...(dto.startDate ? { gte: new Date(dto.startDate) } : {}),
+            ...(endDate ? { lte: endDate } : {}),
+          },
+        }
+      : {}),
+    ...(dto.search
+      ? {
+          OR: [
+            { description: { contains: dto.search, mode: 'insensitive' } },
+            { entity: { contains: dto.search, mode: 'insensitive' } },
+            { action: { contains: dto.search, mode: 'insensitive' } },
+            {
+              user: {
+                is: {
+                  name: { contains: dto.search, mode: 'insensitive' },
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [logs, total] = await Promise.all([
+    this.prisma.auditLog.findMany({
+      where,
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    this.prisma.auditLog.count({ where }),
+  ]);
+
+  return {
+    logs,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+}
+
 
 }

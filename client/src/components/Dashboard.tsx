@@ -15,13 +15,20 @@ import InventoryPage from './InventoryPage'
 import SuppliersPage from './SuppliersPage'
 import PurchasesPage from './PurchasesPage'
 import ExpensesPage from './ExpensesPage'
+import SalesPage from './SalesPage'
+import InvoicesPage from './InvoicesPage'
+import PaymentsPage from './PaymentsPage'
+import ReportsPage from './ReportsPage'
+import AuditLogsPage from './AuditLogsPage'
+import SettingsPage from './SettingsPage'
+import QuotesPage from './QuotesPage'
 import { api } from '../lib/api'
 import {
   LayoutDashboard, ShoppingCart, Package, Users, Truck,
-  Receipt, FileText, BarChart3, Settings, Bell, Search,
-  Plus, MoreHorizontal,
+  Receipt, FileText, FileCheck, BarChart3, Settings, Bell, Search,
+  Plus, MoreHorizontal, CreditCard,
   Menu, X, Wallet, Boxes, CircleDollarSign, LogOut,
-  Activity, RefreshCw,
+  Activity, RefreshCw, ClipboardList,
 } from 'lucide-react'
 
 interface DashboardProps {
@@ -29,6 +36,7 @@ interface DashboardProps {
   business: Business
   onLogout: () => void
   onSwitchBusiness: () => void
+  onBusinessUpdated: (business: Business) => void
 }
 
 interface DashboardSale {
@@ -88,11 +96,15 @@ const navigation = [
   { label: 'Purchases', icon: Receipt },
   { label: 'Expenses', icon: Wallet },
   { label: 'Invoices', icon: FileText },
+  { label: 'Payments', icon: CreditCard },
+  { label: 'Quotations', icon: FileCheck },
   { label: 'Reports', icon: BarChart3 },
+  { label: 'Audit Logs', icon: ClipboardList },
 ]
 
-function Dashboard({ user, business, onLogout, onSwitchBusiness }: DashboardProps) {
+function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdated }: DashboardProps) {
   const [activePage, setActivePage] = useState('Dashboard')
+  const [createSaleRequest, setCreateSaleRequest] = useState(false)
   const [restockRequest, setRestockRequest] = useState<{
     productId: string
     quantity: number
@@ -105,6 +117,15 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness }: DashboardProp
   const handleRestockRequestHandled = useCallback(() => {
     setRestockRequest(null)
   }, [])
+
+  const handleSaleRequestHandled = useCallback(() => {
+    setCreateSaleRequest(false)
+  }, [])
+
+  const openNewSale = () => {
+    setActivePage('Sales')
+    setCreateSaleRequest(true)
+  }
 
   const currency = business.currency || 'KES'
 
@@ -192,7 +213,7 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness }: DashboardProp
         />
       )}
 
-      <aside className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#111c35] text-white transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 flex-col overflow-hidden bg-[#111c35] text-white transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex h-20 items-center justify-between border-b border-white/10 px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500">
@@ -208,7 +229,7 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness }: DashboardProp
           </button>
         </div>
 
-        <div className="px-4 py-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
           <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>
           <button onClick={onSwitchBusiness} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/20 text-sm font-bold text-emerald-300">
@@ -299,7 +320,26 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness }: DashboardProp
         </header>
 
         <div className="mx-auto max-w-[1500px] p-4 sm:p-8">
-          {activePage === 'Customers' ? (
+          {activePage === 'Sales' ? (
+            <SalesPage
+              businessId={business.id}
+              currency={currency}
+              initialCreate={createSaleRequest}
+              onCreateHandled={handleSaleRequestHandled}
+            />
+          ) : activePage === 'Invoices' ? (
+            <InvoicesPage businessId={business.id} currency={currency} />
+          ) : activePage === 'Payments' ? (
+            <PaymentsPage businessId={business.id} currency={currency} />
+          ) : activePage === 'Reports' ? (
+            <ReportsPage businessId={business.id} currency={currency} />
+          ) : activePage === 'Audit Logs' ? (
+            <AuditLogsPage businessId={business.id} />
+          ) : activePage === 'Settings' ? (
+            <SettingsPage business={business} onBusinessUpdated={onBusinessUpdated} />
+          ) : activePage === 'Quotations' ? (
+            <QuotesPage businessId={business.id} currency={currency} />
+          ) : activePage === 'Customers' ? (
             <CustomersPage businessId={business.id} />
           ) : activePage === 'Suppliers' ? (
             <SuppliersPage businessId={business.id} />
@@ -336,7 +376,10 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness }: DashboardProp
               <h3 className="text-2xl font-bold tracking-tight text-slate-900">Good morning, {user.name.split(' ')[0]} 👋</h3>
               <p className="mt-1 text-sm text-slate-500">Here's what's happening with your business today.</p>
             </div>
-            <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
+            <button
+              onClick={openNewSale}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+            >
               <Plus size={17} /> New sale
             </button>
           </div>

@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { BusinessService } from './business.service.js';
@@ -486,7 +487,10 @@ describe('updateProduct', () => {
 
     expect(mockPrisma.product.update).toHaveBeenCalledWith({
       where: {
-        id: 'product-123',
+        businessId_id: {
+          businessId: 'business-123',
+          id: 'product-123',
+        },
       },
       data: {
         name: 'Updated Laptop',
@@ -1052,7 +1056,10 @@ describe('updateCustomer', () => {
 
     expect(mockPrisma.customer.update).toHaveBeenCalledWith({
       where: {
-        id: 'customer-123',
+        businessId_id: {
+          businessId: 'business-123',
+          id: 'customer-123',
+        },
       },
       data: {
         name: 'John Updated',
@@ -1110,7 +1117,10 @@ describe('updateCustomer', () => {
 
     expect(mockPrisma.customer.update).toHaveBeenCalledWith({
       where: {
-        id: 'customer-123',
+        businessId_id: {
+          businessId: 'business-123',
+          id: 'customer-123',
+        },
       },
       data: {
         email: 'john@example.com',
@@ -1306,6 +1316,15 @@ for (const role of fakeRoles) {
         key: 'SALES',
       }),
     },
+    rolePermission: {
+      findMany: vi.fn()
+        .mockResolvedValueOnce([
+          { permission: { key: 'users.manage' } },
+        ])
+        .mockResolvedValueOnce([
+          { permission: { key: 'sales.read' } },
+        ]),
+    },
     businessMembership: {
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({
@@ -1376,6 +1395,31 @@ for (const role of fakeRoles) {
     expect(result.membership.user).not.toHaveProperty(
       'passwordHash',
     );
+  });
+
+  it('should prevent an actor from assigning permissions they do not have', async () => {
+    const tx = createTransaction();
+
+    tx.businessMembership.findUnique
+      .mockResolvedValueOnce({ roleId: 'actor-role' })
+      .mockResolvedValueOnce(null);
+
+    mockPrisma.$transaction.mockImplementation(
+      (callback) => callback(tx),
+    );
+
+    await expect(
+      service.addMember(
+        'business-123',
+        {
+          email: 'jane@example.com',
+          roleId: 'role-sales',
+        },
+        'actor-123',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(tx.businessMembership.create).not.toHaveBeenCalled();
   });
 
   it('should reject an email that is not registered', async () => {
@@ -1462,6 +1506,9 @@ for (const role of fakeRoles) {
    describe('updateMemberRole', () => {
     const createTransaction = () => ({
       businessMembership: {
+        findUnique: vi.fn().mockResolvedValue({
+          roleId: 'actor-role',
+        }),
         findFirst: vi.fn().mockResolvedValue({
           id: 'membership-456',
           role: {
@@ -1482,6 +1529,15 @@ for (const role of fakeRoles) {
             key: 'MANAGER',
           },
         }),
+      },
+      rolePermission: {
+        findMany: vi.fn()
+          .mockResolvedValueOnce([
+            { permission: { key: 'users.manage' } },
+          ])
+          .mockResolvedValueOnce([
+            { permission: { key: 'sales.read' } },
+          ]),
       },
       role: {
         findFirst: vi.fn().mockResolvedValue({
@@ -1514,6 +1570,8 @@ for (const role of fakeRoles) {
           id: true,
           role: {
             select: {
+              id: true,
+              name: true,
               key: true,
             },
           },
@@ -1543,6 +1601,25 @@ for (const role of fakeRoles) {
       expect(result.membership.user).not.toHaveProperty(
         'passwordHash',
       );
+    });
+
+    it('should prevent an actor from assigning a role with permissions they do not have', async () => {
+      const tx = createTransaction();
+
+      mockPrisma.$transaction.mockImplementation(
+        (callback) => callback(tx),
+      );
+
+      await expect(
+        service.updateMemberRole(
+          'business-123',
+          'membership-456',
+          { roleId: 'role-manager' },
+          'actor-123',
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(tx.businessMembership.update).not.toHaveBeenCalled();
     });
 
     it('should reject a membership not found in the business', async () => {
@@ -1673,6 +1750,8 @@ for (const role of fakeRoles) {
           id: true,
           role: {
             select: {
+              id: true,
+              name: true,
               key: true,
             },
           },
@@ -1742,6 +1821,50 @@ for (const role of fakeRoles) {
           'owner-membership',
         ),
       ).rejects.toThrow(BadRequestException);
+
+      expect(tx.businessMembership.delete).not.toHaveBeenCalled();
+    });
+    it('should prevent an actor from removing a member whose permissions they do not have', async () => {
+      const tx = createTransaction();
+
+      tx.businessMembership.findFirst.mockResolvedValue({
+        id: 'membership-456',
+        role: {
+          id: 'sales-role',
+          name: 'Sales',
+          key: 'SALES',
+        },
+        user: {
+          name: 'Jane Doe',
+          email: 'jane@example.com',
+        },
+      });
+
+      tx.businessMembership.findUnique = vi.fn().mockResolvedValue({
+        roleId: 'actor-role',
+      });
+
+      tx.rolePermission = {
+        findMany: vi.fn()
+          .mockResolvedValueOnce([
+            { permission: { key: 'users.manage' } },
+          ])
+          .mockResolvedValueOnce([
+            { permission: { key: 'sales.read' } },
+          ]),
+      };
+
+      mockPrisma.$transaction.mockImplementation(
+        (callback) => callback(tx),
+      );
+
+      await expect(
+        service.removeMember(
+          'business-123',
+          'membership-456',
+          'actor-123',
+        ),
+      ).rejects.toThrow(ForbiddenException);
 
       expect(tx.businessMembership.delete).not.toHaveBeenCalled();
     });
@@ -1884,6 +2007,11 @@ for (const role of fakeRoles) {
       expect(tx.role.create).not.toHaveBeenCalled();
     });
     const createTransaction = () => ({
+      businessMembership: {
+        findUnique: vi.fn().mockResolvedValue({
+          roleId: 'actor-role',
+        }),
+      },
       role: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({
@@ -1900,6 +2028,9 @@ for (const role of fakeRoles) {
         ]),
       },
       rolePermission: {
+        findMany: vi.fn().mockResolvedValue([
+          { permission: { key: 'sales.read' } },
+        ]),
         createMany: vi.fn().mockResolvedValue({ count: 2 }),
       },
     });
@@ -1954,6 +2085,28 @@ for (const role of fakeRoles) {
         'sales.read',
         'sales.create',
       ]);
+    });
+
+    it('should prevent an actor from creating a role with permissions they do not have', async () => {
+      const tx = createTransaction();
+
+      mockPrisma.$transaction.mockImplementation(
+        (callback) => callback(tx),
+      );
+
+      await expect(
+        service.createRole(
+          'business-123',
+          {
+            name: 'Privileged Supervisor',
+            permissions: ['users.manage'],
+          },
+          'actor-123',
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(tx.role.create).not.toHaveBeenCalled();
+      expect(tx.rolePermission.createMany).not.toHaveBeenCalled();
     });
 
     it('should reject invalid permission keys', async () => {
@@ -2127,7 +2280,12 @@ for (const role of fakeRoles) {
       );
 
       expect(mockPrisma.stockLocation.update).toHaveBeenCalledWith({
-        where: { id: 'location-123' },
+        where: {
+          businessId_id: {
+            businessId: 'business-123',
+            id: 'location-123',
+          },
+        },
         data: {
           name: 'New Warehouse',
           description: 'Updated storage',
@@ -2155,7 +2313,12 @@ for (const role of fakeRoles) {
       );
 
       expect(mockPrisma.stockLocation.delete).toHaveBeenCalledWith({
-        where: { id: 'location-123' },
+        where: {
+          businessId_id: {
+            businessId: 'business-123',
+            id: 'location-123',
+          },
+        },
       });
 
       expect(result.message).toBe(
@@ -2271,6 +2434,29 @@ for (const role of fakeRoles) {
     expect(result.total).toBe(1);
     expect(result.products[0].id).toBe('product-1');
     expect(result.products[0].totalQuantity.toString()).toBe('7');
+  });
+
+  it('should include the entire UTC day in the stock movement end-date filter', async () => {
+    mockPrisma.stockMovement.findMany.mockResolvedValue([]);
+    mockPrisma.stockMovement.count.mockResolvedValue(0);
+
+    await service.findStockMovements('business-123', {
+      toDate: '2026-11-29',
+    });
+
+    const expectedWhere = {
+      businessId: 'business-123',
+      createdAt: {
+        lte: new Date('2026-11-29T23:59:59.999Z'),
+      },
+    };
+
+    expect(mockPrisma.stockMovement.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expectedWhere }),
+    );
+    expect(mockPrisma.stockMovement.count).toHaveBeenCalledWith({
+      where: expectedWhere,
+    });
   });
 
   it('should return paginated stock movements', async () => {

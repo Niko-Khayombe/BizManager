@@ -142,7 +142,12 @@ describe('BusinessService - Expenses', () => {
       );
 
       expect(mockPrisma.expenseCategory.update).toHaveBeenCalledWith({
-        where: { id: 'category-1' },
+        where: {
+          businessId_id: {
+            businessId: 'business-1',
+            id: 'category-1',
+          },
+        },
         data: {
           name: 'Travel',
           description: 'Updated description',
@@ -196,7 +201,12 @@ describe('BusinessService - Expenses', () => {
       );
 
       expect(mockPrisma.expenseCategory.delete).toHaveBeenCalledWith({
-        where: { id: 'category-1' },
+        where: {
+          businessId_id: {
+            businessId: 'business-1',
+            id: 'category-1',
+          },
+        },
       });
       expect(result.message).toBe('Expense category deleted successfully.');
     });
@@ -383,7 +393,12 @@ describe('BusinessService - Expenses', () => {
       );
 
       expect(mockPrisma.expense.update).toHaveBeenCalledWith({
-        where: { id: 'expense-1' },
+        where: {
+          businessId_id: {
+            businessId: 'business-1',
+            id: 'expense-1',
+          },
+        },
         data: {
           description: 'Updated expense',
           amount: new Prisma.Decimal(350),
@@ -447,7 +462,12 @@ describe('BusinessService - Expenses', () => {
       const result = await service.deleteExpense('business-1', 'expense-1');
 
       expect(mockPrisma.expense.delete).toHaveBeenCalledWith({
-        where: { id: 'expense-1' },
+        where: {
+          businessId_id: {
+            businessId: 'business-1',
+            id: 'expense-1',
+          },
+        },
       });
       expect(result.message).toBe('Expense deleted successfully.');
     });
@@ -535,7 +555,7 @@ describe('BusinessService - Expenses', () => {
         businessId: 'business-1',
         expenseDate: {
           gte: new Date('2026-01-01'),
-          lte: new Date('2026-01-31'),
+          lte: new Date('2026-01-31T23:59:59.999Z'),
         },
       };
 

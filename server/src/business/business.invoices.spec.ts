@@ -23,6 +23,8 @@ describe('BusinessService - Invoices and Payments', () => {
     payment: {
       aggregate: vi.fn(),
       create: vi.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
     },
   };
 
@@ -283,7 +285,37 @@ describe('BusinessService - Invoices and Payments', () => {
     });
   });
 
-    describe('invoice lifecycle', () => {
+  describe('findPayments', () => {
+    it('should include the full end date when a date-only filter is provided', async () => {
+      prisma.payment.findMany.mockResolvedValue([]);
+      prisma.payment.count.mockResolvedValue(0);
+      prisma.payment.aggregate.mockResolvedValue({ _sum: { amount: null } });
+
+      await service.findPayments('business-123', {
+        endDate: '2026-11-29',
+      });
+
+      const expectedWhere = {
+        businessId: 'business-123',
+        paidAt: {
+          lte: new Date('2026-11-29T23:59:59.999Z'),
+        },
+      };
+
+      expect(prisma.payment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expectedWhere }),
+      );
+      expect(prisma.payment.count).toHaveBeenCalledWith({
+        where: expectedWhere,
+      });
+      expect(prisma.payment.aggregate).toHaveBeenCalledWith({
+        where: expectedWhere,
+        _sum: { amount: true },
+      });
+    });
+  });
+
+  describe('invoice lifecycle', () => {
     it('should issue a draft invoice', async () => {
       prisma.invoice.findFirst.mockResolvedValue({
         id: 'invoice-123',

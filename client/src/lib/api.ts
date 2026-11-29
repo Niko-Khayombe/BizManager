@@ -17,6 +17,26 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status
+    const url = error.config?.url || ''
+
+    const isAuthRequest =
+      url.includes('/auth/login') ||
+      url.includes('/auth/register')
+
+    if (status === 401 && !isAuthRequest) {
+      localStorage.removeItem('bizmanager_token')
+      localStorage.removeItem('bizmanager_user')
+      window.dispatchEvent(new Event('bizmanager:unauthorized'))
+    }
+
+    return Promise.reject(error)
+  },
+)
+
 export interface AuthUser {
   id: string
   name: string

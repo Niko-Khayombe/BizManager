@@ -202,7 +202,12 @@ describe('BusinessService - Purchases', () => {
       );
 
       expect(mockPrisma.purchaseOrder.update).toHaveBeenCalledWith({
-        where: { id: 'po-1' },
+        where: {
+          businessId_id: {
+            businessId: 'business-1',
+            id: 'po-1',
+          },
+        },
         data: { status: 'ORDERED' },
       });
       expect(result.purchaseOrder.status).toBe('ORDERED');
@@ -241,6 +246,15 @@ describe('BusinessService - Purchases', () => {
         'po-1',
       );
 
+      expect(mockPrisma.purchaseOrder.update).toHaveBeenCalledWith({
+        where: {
+          businessId_id: {
+            businessId: 'business-1',
+            id: 'po-1',
+          },
+        },
+        data: { status: 'CANCELLED' },
+      });
       expect(result.purchaseOrder.status).toBe('CANCELLED');
     });
 

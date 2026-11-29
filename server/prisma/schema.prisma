@@ -33,6 +33,7 @@ model Business {
   purchaseOrders    PurchaseOrder[]
   expenseCategories ExpenseCategory[]
   expenses          Expense[]
+  auditLogs         AuditLog[]
 
   @@map("businesses")
 }
@@ -46,6 +47,7 @@ model User {
   updatedAt    DateTime @updatedAt
 
   memberships BusinessMembership[]
+  auditLogs   AuditLog[]
 
   @@map("users")
 }
@@ -564,4 +566,25 @@ model PurchaseOrderItem {
   @@index([businessId, purchaseOrderId])
   @@index([businessId, productId])
   @@map("purchase_order_items")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  businessId  String
+  userId      String?
+  action      String
+  entity      String
+  entityId    String?
+  description String
+  oldValues   Json?
+  newValues   Json?
+  createdAt   DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([businessId, entity, entityId])
+  @@index([userId])
+  @@map("audit_logs")
 }

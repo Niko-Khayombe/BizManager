@@ -1,5 +1,7 @@
 
 # NestJS Observe key pair
 .env
+.env.*
+!.env.example
 
 /generated/prisma

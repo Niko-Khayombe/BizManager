@@ -75,6 +75,7 @@ export const SYSTEM_PERMISSIONS = [
   { key: 'expenses.delete', name: 'Delete expenses' },
 
   { key: 'reports.read', name: 'View reports' },
+  { key: 'audit.read', name: 'View audit logs' },
 ] as const;
 
 const ALL_PERMISSION_KEYS = SYSTEM_PERMISSIONS.map(

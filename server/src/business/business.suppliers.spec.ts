@@ -150,7 +150,12 @@ describe('BusinessService - Suppliers', () => {
       );
 
       expect(mockPrisma.supplier.update).toHaveBeenCalledWith({
-        where: { id: 'supplier-123' },
+        where: {
+          businessId_id: {
+            businessId: 'business-123',
+            id: 'supplier-123',
+          },
+        },
         data: {
           name: 'Updated Supplies',
           email: 'new@example.com',
@@ -191,7 +196,12 @@ describe('BusinessService - Suppliers', () => {
       );
 
       expect(mockPrisma.supplier.delete).toHaveBeenCalledWith({
-        where: { id: 'supplier-123' },
+        where: {
+          businessId_id: {
+            businessId: 'business-123',
+            id: 'supplier-123',
+          },
+        },
       });
       expect(result.message).toBe('Supplier deleted successfully.');
     });
