@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BusinessModule } from './business/business.module.js';
+import { AiModule } from './ai/ai.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { BusinessModule } from './business/business.module.js';
     HealthModule,
     AuthModule,
     BusinessModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [AppService],

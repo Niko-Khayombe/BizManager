@@ -30,7 +30,7 @@ body {
   color: #172033;
 }
 
-/* Softer light theme */
+/* Light theme */
 html:not(.dark) body {
   background-color: #f1f3f6;
 }
@@ -43,76 +43,65 @@ html:not(.dark) [class~="bg-slate-50"] {
   background-color: #f1f3f6;
 }
 
-/* Dark theme foundation */
+/* Pure black dark theme */
 html.dark {
   color-scheme: dark;
-  background-color: #111827;
-  color: #e5eaf2;
+  background-color: #000000;
+  color: #f1f5f9;
 }
 
 html.dark body {
-  background-color: #111827;
-  color: #e5eaf2;
+  background-color: #000000;
+  color: #f1f5f9;
 }
 
-/* Main surfaces */
-html.dark [class~="bg-white"] {
-  background-color: #1b2738 !important;
+/* All neutral surfaces */
+html.dark [class~="bg-white"],
+html.dark [class~="bg-white/90"],
+html.dark [class~="bg-slate-50"],
+html.dark [class~="bg-slate-100"],
+html.dark [class~="bg-slate-200"],
+html.dark [class~="bg-slate-800"],
+html.dark [class~="bg-slate-900"],
+html.dark [class~="bg-slate-950"] {
+  background-color: #000000 !important;
 }
 
-html.dark [class~="bg-white/90"] {
-  background-color: rgb(27 39 56 / 0.94) !important;
-}
-
-html.dark [class~="bg-slate-50"] {
-  background-color: #172335 !important;
-}
-
-html.dark [class~="bg-slate-100"] {
-  background-color: #243247 !important;
-}
-
-html.dark [class~="bg-slate-200"] {
-  background-color: #334155 !important;
-}
-
-/* Borders */
+/* Neutral borders */
 html.dark [class~="border-slate-100"],
 html.dark [class~="border-slate-200"],
-html.dark [class~="border-slate-300"] {
-  border-color: #3a4a60 !important;
+html.dark [class~="border-slate-300"],
+html.dark [class~="border-slate-700"],
+html.dark [class~="border-slate-800"] {
+  border-color: #333333 !important;
 }
 
 /* Text contrast */
 html.dark [class~="text-slate-900"],
-html.dark [class~="text-slate-800"] {
+html.dark [class~="text-slate-800"],
+html.dark [class~="text-slate-700"] {
   color: #f1f5f9 !important;
 }
 
-html.dark [class~="text-slate-700"],
-html.dark [class~="text-slate-600"] {
-  color: #d2dbe8 !important;
-}
-
+html.dark [class~="text-slate-600"],
 html.dark [class~="text-slate-500"],
 html.dark [class~="text-slate-400"] {
-  color: #a8b7ca !important;
-}
-
-html.dark [class~="text-slate-300"] {
   color: #cbd5e1 !important;
 }
 
-/* Common hover surfaces */
-html.dark [class~="hover:bg-slate-50"]:hover {
-  background-color: #243247 !important;
+html.dark [class~="text-slate-300"] {
+  color: #e2e8f0 !important;
 }
 
-html.dark [class~="hover:bg-slate-100"]:hover {
-  background-color: #334155 !important;
+/* Neutral hover surfaces */
+html.dark [class~="hover:bg-slate-50"]:hover,
+html.dark [class~="hover:bg-slate-100"]:hover,
+html.dark [class~="hover:bg-slate-800"]:hover,
+html.dark [class~="hover:bg-slate-900"]:hover {
+  background-color: #1a1a1a !important;
 }
 
-/* Coloured backgrounds retain their semantic identity */
+/* Semantic colored backgrounds remain distinguishable */
 html.dark [class~="bg-blue-50"] {
   background-color: #172f55 !important;
 }
@@ -147,14 +136,14 @@ textarea {
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #243247;
+  background-color: #000000 !important;
   color: #f1f5f9;
-  border-color: #526176;
+  border-color: #333333;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #a8b7ca;
+  color: #94a3b8;
   opacity: 1;
 }
 
@@ -179,11 +168,24 @@ html.dark .recharts-cartesian-axis-tick-value {
 }
 
 html.dark .dark-theme-button {
-  background-color: #243247;
+  background-color: #000000;
   color: #facc15;
-  border-color: #526176;
+  border-color: #333333;
 }
 
 html.dark .dark-theme-button:hover {
-  background-color: #334155;
+  background-color: #1a1a1a;
+}
+
+/* Professional unified card palette */
+html:not(.dark) :is(div, section, article)[class*="rounded-"][class~="bg-white"]:not([class*="focus-within:"]) {
+  background-color: #F8FAFC !important;
+  border-color: transparent !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.045);
+}
+
+html.dark :is(div, section, article)[class*="rounded-"][class~="bg-white"]:not([class*="focus-within:"]) {
+  background-color: #111827 !important;
+  border-color: transparent !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }

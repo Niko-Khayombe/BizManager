@@ -1,8 +1,10 @@
-
+import { vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AuthService } from './auth.service.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { AuthService } from './auth.service.js';
+import { EmailService } from './email.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -13,11 +15,27 @@ describe('AuthService', () => {
         AuthService,
         {
           provide: PrismaService,
-          useValue: {},
+          useValue: {
+            user: {},
+          },
         },
         {
           provide: JwtService,
-          useValue: {},
+          useValue: {
+            signAsync: vi.fn(),
+          },
+        },
+        {
+          provide: EmailService,
+          useValue: {
+            sendPasswordResetEmail: vi.fn(),
+          },
+        },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: vi.fn(),
+          },
         },
       ],
     }).compile();
@@ -29,4 +47,3 @@ describe('AuthService', () => {
     expect(service).toBeDefined();
   });
 });
-

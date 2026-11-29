@@ -22,13 +22,14 @@ import ReportsPage from './ReportsPage'
 import AuditLogsPage from './AuditLogsPage'
 import SettingsPage from './SettingsPage'
 import QuotesPage from './QuotesPage'
+import AiAssistantPage from './AiAssistantPage'
 import { api } from '../lib/api'
 import {
   LayoutDashboard, ShoppingCart, Package, Users, Truck,
   Receipt, FileText, FileCheck, BarChart3, Settings, Bell, Search,
   Plus, MoreHorizontal, CreditCard,
   Menu, X, Wallet, Boxes, CircleDollarSign, LogOut,
-  Activity, RefreshCw, ClipboardList,
+  Activity, RefreshCw, ClipboardList, Sparkles,
 } from 'lucide-react'
 
 interface DashboardProps {
@@ -104,6 +105,7 @@ const navigation = [
 
 function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdated }: DashboardProps) {
   const [activePage, setActivePage] = useState('Dashboard')
+  const [aiOpen, setAiOpen] = useState(false)
   const [createSaleRequest, setCreateSaleRequest] = useState(false)
   const [restockRequest, setRestockRequest] = useState<{
     productId: string
@@ -213,8 +215,8 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
         />
       )}
 
-      <aside className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 flex-col overflow-hidden bg-[#111c35] text-white transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex h-20 items-center justify-between border-b border-white/10 px-6">
+      <aside className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 flex-col overflow-hidden bg-white text-slate-900 dark:bg-[#0B1220] dark:text-white transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex h-20 items-center justify-between border-b border-slate-200 px-6 dark:border-white/10">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500">
               <Boxes size={23} />
@@ -231,7 +233,7 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
           <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>
-          <button onClick={onSwitchBusiness} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10">
+          <button onClick={onSwitchBusiness} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/20 text-sm font-bold text-emerald-300">
               {business.name.slice(0, 2).toUpperCase()}
             </div>
@@ -250,7 +252,7 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
                 className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
                   activePage === label
                     ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20'
-                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white'
                 }`}
               >
                 <Icon size={18} />
@@ -267,13 +269,13 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
           <p className="mb-3 mt-8 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Preferences</p>
           <button
             onClick={() => { setActivePage('Settings'); setSidebarOpen(false) }}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${activePage === 'Settings' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${activePage === 'Settings' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white'}`}
           >
             <Settings size={18} /> Settings
           </button>
         </div>
 
-        <div className="mt-auto border-t border-white/10 p-4">
+        <div className="mt-auto border-t border-slate-200 p-4 dark:border-white/10">
           <div className="flex items-center gap-3 rounded-xl p-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-400/20 text-sm font-bold text-indigo-200">
               {user.name.slice(0, 2).toUpperCase()}
@@ -282,7 +284,7 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
               <p className="truncate text-sm font-semibold">{user.name}</p>
               <p className="text-xs text-slate-400">{user.email}</p>
             </div>
-            <button onClick={onLogout} title="Sign out" aria-label="Sign out" className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white">
+            <button onClick={onLogout} title="Sign out" aria-label="Sign out" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
               <LogOut size={18} />
             </button>
           </div>
@@ -410,11 +412,11 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
               </div>
               <div className="grid gap-6 sm:grid-cols-2">
                 <div className="rounded-xl bg-blue-50 p-5">
-                  <p className="text-sm font-medium text-blue-700">Revenue this month</p>
-                  <p className="mt-3 text-2xl font-bold tracking-tight text-blue-950">
+                  <p className="text-sm font-medium text-blue-700 dark:text-blue-200">Revenue this month</p>
+                  <p className="mt-3 text-2xl font-bold tracking-tight text-blue-950 dark:text-white">
                     {loading ? 'Loading...' : formatMoney(summary?.monthlyRevenue ?? 0)}
                   </p>
-                  <p className="mt-2 text-xs text-blue-700">From completed sales this month</p>
+                  <p className="mt-2 text-xs text-blue-700 dark:text-blue-200">From completed sales this month</p>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-5">
                   <p className="text-sm font-medium text-slate-500">Sales this month</p>
@@ -611,6 +613,43 @@ function Dashboard({ user, business, onLogout, onSwitchBusiness, onBusinessUpdat
             </>)}
         </div>
       </main>
+
+      {aiOpen && (
+        <div className="fixed bottom-28 right-4 z-[70] w-[min(92vw,28rem)] max-h-[min(760px,calc(100vh-7rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl sm:right-6">
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-4 py-3">
+            <div className="flex items-center gap-2">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                <Sparkles size={19} />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-slate-900">BizManager AI</p>
+                <p className="text-xs text-slate-500">{business.name}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiOpen(false)}
+              aria-label="Close AI assistant"
+              className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X size={19} />
+            </button>
+          </div>
+          <div className="p-3">
+            <AiAssistantPage businessId={business.id} currency={currency} />
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setAiOpen((open) => !open)}
+        aria-label={aiOpen ? 'Close AI assistant' : 'Open AI assistant'}
+        aria-expanded={aiOpen}
+        className="fixed bottom-24 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-900/30 transition hover:scale-105 hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200"
+      >
+        {aiOpen ? <X size={24} /> : <Sparkles size={24} />}
+      </button>
     </div>
   )
 }

@@ -1,5 +1,5 @@
-
 import { Test, TestingModule } from '@nestjs/testing';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 
@@ -15,7 +15,10 @@ describe('AuthController', () => {
           useValue: {},
         },
       ],
-    }).compile();
+    })
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<AuthController>(AuthController);
   });
@@ -24,4 +27,3 @@ describe('AuthController', () => {
     expect(controller).toBeDefined();
   });
 });
-
